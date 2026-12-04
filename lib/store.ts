@@ -106,6 +106,17 @@ interface EditorState {
   // Scene
   sceneGridEnabled: boolean;
 
+  // Plate
+  plateEnabled: boolean;
+  plateDistance: number;
+  plateMaterialPreset: string;
+  plateRoughness: number;
+  plateMetalness: number;
+  plateClearcoat: number;
+  plateEnvMapIntensity: number;
+  plateUseCustomColor: boolean;
+  plateCustomColor: string;
+
   // Rotation per-axis
   rotationSpeedX: number;
   rotationSpeedY: number;
@@ -206,6 +217,16 @@ interface EditorState {
 
   setSceneGridEnabled: (v: boolean) => void;
 
+  setPlateEnabled: (v: boolean) => void;
+  setPlateDistance: (v: number) => void;
+  setPlateMaterialPreset: (v: string) => void;
+  setPlateRoughness: (v: number) => void;
+  setPlateMetalness: (v: number) => void;
+  setPlateClearcoat: (v: number) => void;
+  setPlateEnvMapIntensity: (v: number) => void;
+  setPlateUseCustomColor: (v: boolean) => void;
+  setPlateCustomColor: (v: string) => void;
+
   setRotationSpeedX: (v: number) => void;
   setRotationSpeedY: (v: number) => void;
   setRotationSpeedZ: (v: number) => void;
@@ -305,6 +326,16 @@ export const useEditorStore = create<EditorState>((set) => ({
   cameraResetKey: 0,
 
   sceneGridEnabled: false,
+
+  plateEnabled: false,
+  plateDistance: 0,
+  plateMaterialPreset: "matte_metal",
+  plateRoughness: initialPreset.roughness,
+  plateMetalness: initialPreset.metalness,
+  plateClearcoat: initialPreset.clearcoat,
+  plateEnvMapIntensity: initialPreset.envMapIntensity,
+  plateUseCustomColor: false,
+  plateCustomColor: "#ffffff",
 
   rotationSpeedX: 0,
   rotationSpeedY: 0,
@@ -418,6 +449,16 @@ export const useEditorStore = create<EditorState>((set) => ({
 
   setSceneGridEnabled: (v) => set({ sceneGridEnabled: v }),
 
+  setPlateEnabled: (v) => set({ plateEnabled: v }),
+  setPlateDistance: (v) => set({ plateDistance: v }),
+  setPlateMaterialPreset: (v) => set({ plateMaterialPreset: v }),
+  setPlateRoughness: (v) => set({ plateRoughness: v }),
+  setPlateMetalness: (v) => set({ plateMetalness: v }),
+  setPlateClearcoat: (v) => set({ plateClearcoat: v }),
+  setPlateEnvMapIntensity: (v) => set({ plateEnvMapIntensity: v }),
+  setPlateUseCustomColor: (v) => set({ plateUseCustomColor: v }),
+  setPlateCustomColor: (v) => set({ plateCustomColor: v }),
+
   setRotationSpeedX: (v) => set({ rotationSpeedX: v }),
   setRotationSpeedY: (v) => set({ rotationSpeedY: v }),
   setRotationSpeedZ: (v) => set({ rotationSpeedZ: v }),
@@ -516,6 +557,16 @@ export const useEditorStore = create<EditorState>((set) => ({
       cameraResetKey: 0,
 
       sceneGridEnabled: false,
+
+      plateEnabled: false,
+      plateDistance: 0,
+      plateMaterialPreset: "matte_metal",
+      plateRoughness: initialPreset.roughness,
+      plateMetalness: initialPreset.metalness,
+      plateClearcoat: initialPreset.clearcoat,
+      plateEnvMapIntensity: initialPreset.envMapIntensity,
+      plateUseCustomColor: false,
+      plateCustomColor: "#ffffff",
 
       rotationSpeedX: 0,
       rotationSpeedY: 0,

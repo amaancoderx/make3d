@@ -16,6 +16,10 @@ import { TEXTURE_PRESETS } from "@/lib/constants";
 import { loadTexture } from "@/lib/texture-cache";
 import { memoryManager } from "@/lib/memory-manager";
 
+// Yaw applied to the extruded shape so its depth reads from the default
+// camera; anything that must stay parallel to its faces uses the same value
+export const MODEL_FACE_ROTATION = Math.PI / 4;
+
 interface SVGModelProps {
   svgData: string;
   depth?: number;
@@ -512,7 +516,7 @@ export const SVGModel = forwardRef<THREE.Group, SVGModelProps>(
           ref={groupRef}
           scale={[scale, -scale, scale]}
           position={isMobile ? [0, 5, 0] : [0, 0, 0]}
-          rotation={[0, Math.PI / 4, 0]}>
+          rotation={[0, MODEL_FACE_ROTATION, 0]}>
           {geometryData.map((shapeItem, i) => (
             <group key={i} renderOrder={shapeItem.renderOrder}>
               {shapeItem.shapes.map((shape, j) => (

@@ -13,7 +13,7 @@ import {
   HueSaturation,
 } from "@react-three/postprocessing";
 import { BlendFunction } from "postprocessing";
-import { SVGModel } from "./svg-model";
+import { MODEL_FACE_ROTATION, SVGModel } from "./svg-model";
 import { useEditorStore } from "@/lib/store";
 import { memoryManager } from "@/lib/memory-manager";
 
@@ -166,6 +166,91 @@ function ModelRotator({
   return null;
 }
 
+// Exact bounds of a mesh's geometry expressed in the plate's frame.
+// Computed from vertices and cached on the geometry together with the
+// transform used: both the mesh and the plate live under the model group,
+// so the result does not depend on the group's own rotation or position and
+// is only recomputed when the mesh moves relative to the plate.
+const _matrix = new THREE.Matrix4();
+const _vertex = new THREE.Vector3();
+const meshBoundsInPlateFrame = (mesh: THREE.Mesh, plate: THREE.Object3D) => {
+  const geometry = mesh.geometry;
+  _matrix
+    .copy(plate.matrixWorld)
+    .invert()
+    .multiply(mesh.matrixWorld);
+  const cached = geometry.userData.plateBounds as
+    | { matrix: THREE.Matrix4; bounds: THREE.Box3 }
+    | undefined;
+  if (cached && cached.matrix.equals(_matrix)) return cached.bounds;
+
+  const bounds = new THREE.Box3();
+  const position = geometry.getAttribute("position");
+  for (let i = 0; i < position.count; i++) {
+    _vertex.fromBufferAttribute(position, i).applyMatrix4(_matrix);
+    bounds.expandByPoint(_vertex);
+  }
+  geometry.userData.plateBounds = { matrix: _matrix.clone(), bounds };
+  return bounds;
+};
+
+// Infinite wall flush against the model's back; it lives inside the model
+// group so it turns with it, and is yawed like the extruded shape so it is
+// parallel to that shape's back face. The camera passes straight through it
+// (no collision), so it is rendered double-sided
+function Plate({ groupRef }: { groupRef: React.RefObject<THREE.Group | null> }) {
+  const pivotRef = useRef<THREE.Group>(null);
+  const meshRef = useRef<THREE.Mesh>(null);
+  const box = useMemo(() => new THREE.Box3(), []);
+
+  const distance = useEditorStore((s) => s.plateDistance);
+  const materialPreset = useEditorStore((s) => s.plateMaterialPreset);
+  const roughness = useEditorStore((s) => s.plateRoughness);
+  const metalness = useEditorStore((s) => s.plateMetalness);
+  const clearcoat = useEditorStore((s) => s.plateClearcoat);
+  const envMapIntensity = useEditorStore((s) => s.plateEnvMapIntensity);
+  const useCustomColor = useEditorStore((s) => s.plateUseCustomColor);
+  const customColor = useEditorStore((s) => s.plateCustomColor);
+  const useEnvironment = useEditorStore((s) => s.useEnvironment);
+
+  // The model's bounds change with material loading and geometry edits,
+  // so track its back face every frame (in the group's own frame)
+  useFrame(() => {
+    const g = groupRef.current;
+    const pivot = pivotRef.current;
+    const mesh = meshRef.current;
+    if (!g || !pivot || !mesh) return;
+    g.updateWorldMatrix(true, true);
+    box.makeEmpty();
+    g.traverse((object) => {
+      if (object instanceof THREE.Mesh && object !== mesh) {
+        box.union(meshBoundsInPlateFrame(object, pivot));
+      }
+    });
+    if (box.isEmpty()) return;
+    mesh.position.z = box.min.z - distance;
+    mesh.position.y = (box.min.y + box.max.y) / 2;
+  });
+
+  return (
+    <group ref={pivotRef} rotation={[0, MODEL_FACE_ROTATION, 0]}>
+      <mesh ref={meshRef}>
+        <planeGeometry args={[4000, 4000]} />
+        <meshPhysicalMaterial
+          color={useCustomColor ? customColor : "#ffffff"}
+          roughness={Math.max(0.01, roughness)}
+          metalness={metalness}
+          clearcoat={clearcoat}
+          clearcoatRoughness={Math.max(0.01, clearcoat > 0 ? roughness * 0.3 : 0.01)}
+          reflectivity={metalness > 0.5 ? 1.0 : 0.5}
+          envMapIntensity={Math.max(0.1, useEnvironment ? envMapIntensity : 0.2)}
+          side={THREE.DoubleSide}
+        />
+      </mesh>
+    </group>
+  );
+}
+
 // Helper to attach context lost/restored listeners (Mindful Chase best-practice)
 function WebGLContextEvents() {
   const { gl } = useThree();
@@ -265,6 +350,7 @@ export const ModelPreview = React.memo<ModelPreviewProps>(
     const contrast = useEditorStore((s) => s.contrast);
     const saturation = useEditorStore((s) => s.saturation);
     const sceneGridEnabled = useEditorStore((s) => s.sceneGridEnabled);
+    const plateEnabled = useEditorStore((s) => s.plateEnabled);
     const positionOffsetX = useEditorStore((s) => s.positionOffsetX);
     const positionOffsetY = useEditorStore((s) => s.positionOffsetY);
     const positionOffsetZ = useEditorStore((s) => s.positionOffsetZ);
@@ -509,6 +595,8 @@ export const ModelPreview = React.memo<ModelPreviewProps>(
               textureScale={textureScale}
               textureDepth={textureDepth}
             />
+
+            {plateEnabled && <Plate groupRef={modelGroupRef} />}
           </group>
 
           <ModelRotator groupRef={modelGroupRef} />

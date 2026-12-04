@@ -24,6 +24,7 @@ export function MinimalControls({ activeSection, onSectionChange }: MinimalContr
       <AdjustmentsSection isOpen={activeSection === "adjustments"} onToggle={() => toggleSection("adjustments")} />
       <CameraSection isOpen={activeSection === "camera"} onToggle={() => toggleSection("camera")} />
       <SceneSection isOpen={activeSection === "scene"} onToggle={() => toggleSection("scene")} />
+      <PlateSection isOpen={activeSection === "plate"} onToggle={() => toggleSection("plate")} />
       <RotationSection isOpen={activeSection === "rotation"} onToggle={() => toggleSection("rotation")} />
       <PositionSection isOpen={activeSection === "position"} onToggle={() => toggleSection("position")} />
       <DisplaySection isOpen={activeSection === "display"} onToggle={() => toggleSection("display")} />
@@ -473,6 +474,72 @@ function SceneSection({ isOpen, onToggle }: { isOpen: boolean; onToggle: () => v
           </div>
           <Divider />
           <ToggleRow label="GRID" value={sceneGridEnabled} onChange={setSceneGridEnabled} />
+        </div>
+      </AnimatedSection>
+    </div>
+  );
+}
+
+function PlateSection({ isOpen, onToggle }: { isOpen: boolean; onToggle: () => void }) {
+  const plateEnabled = useEditorStore((s) => s.plateEnabled);
+  const setPlateEnabled = useEditorStore((s) => s.setPlateEnabled);
+  const plateDistance = useEditorStore((s) => s.plateDistance);
+  const setPlateDistance = useEditorStore((s) => s.setPlateDistance);
+  const materialPreset = useEditorStore((s) => s.plateMaterialPreset);
+  const setMaterialPreset = useEditorStore((s) => s.setPlateMaterialPreset);
+  const roughness = useEditorStore((s) => s.plateRoughness);
+  const setRoughness = useEditorStore((s) => s.setPlateRoughness);
+  const metalness = useEditorStore((s) => s.plateMetalness);
+  const setMetalness = useEditorStore((s) => s.setPlateMetalness);
+  const clearcoat = useEditorStore((s) => s.plateClearcoat);
+  const setClearcoat = useEditorStore((s) => s.setPlateClearcoat);
+  const useCustomColor = useEditorStore((s) => s.plateUseCustomColor);
+  const setUseCustomColor = useEditorStore((s) => s.setPlateUseCustomColor);
+  const customColor = useEditorStore((s) => s.plateCustomColor);
+  const setCustomColor = useEditorStore((s) => s.setPlateCustomColor);
+
+  const presetOptions = MATERIAL_PRESETS.map((p) => ({ value: p.name, label: p.label.toUpperCase() }));
+
+  const handlePresetChange = (name: string) => {
+    setMaterialPreset(name);
+    const preset = MATERIAL_PRESETS.find((p) => p.name === name);
+    if (preset && name !== "custom") {
+      setRoughness(preset.roughness);
+      setMetalness(preset.metalness);
+      setClearcoat(preset.clearcoat);
+    }
+  };
+
+  return (
+    <div>
+      <SectionHeader title="PLATE" isOpen={isOpen} onToggle={onToggle} />
+      <AnimatedSection isOpen={isOpen}>
+        <div className="px-4 py-1 pb-3" style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+          <ToggleRow label="ENABLED" value={plateEnabled} onChange={setPlateEnabled} />
+          <AnimatedSection isOpen={plateEnabled}>
+            <div className="pt-1">
+              <SliderRow label="DISTANCE" value={plateDistance} onChange={setPlateDistance} min={0} max={100} step={1} />
+              <Divider />
+              <SelectRow label="MATERIAL PRESET" value={materialPreset} options={presetOptions} onChange={handlePresetChange} />
+              <Divider />
+              <SliderRow label="ROUGHNESS" value={roughness} onChange={setRoughness} min={0} max={1} step={0.01} />
+              <SliderRow label="METALNESS" value={metalness} onChange={setMetalness} min={0} max={1} step={0.01} />
+              <SliderRow label="CLEARCOAT" value={clearcoat} onChange={setClearcoat} min={0} max={1} step={0.01} />
+              <Divider />
+              <ToggleRow label="CUSTOM COLOR" value={useCustomColor} onChange={setUseCustomColor} />
+              <AnimatedSection isOpen={useCustomColor}>
+                <div className="flex items-center justify-between py-2.5">
+                  <span className="text-[12px] tracking-[0.06em] text-white/50">COLOR</span>
+                  <input
+                    type="color"
+                    value={customColor}
+                    onChange={(e) => setCustomColor(e.target.value)}
+                    className="h-7 w-14 cursor-pointer rounded-sm border border-white/[0.12] bg-transparent"
+                  />
+                </div>
+              </AnimatedSection>
+            </div>
+          </AnimatedSection>
         </div>
       </AnimatedSection>
     </div>
