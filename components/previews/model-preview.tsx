@@ -14,7 +14,11 @@ import {
 } from "@react-three/postprocessing";
 import { BlendFunction } from "postprocessing";
 import { MODEL_FACE_ROTATION, SVGModel } from "./svg-model";
-import { useEditorStore } from "@/lib/store";
+import { DEFAULT_LIGHT_INTENSITY, useEditorStore } from "@/lib/store";
+import {
+  LIGHT_DIFFUSION_SHADER,
+  setLightDiffusion,
+} from "@/lib/light-diffusion";
 import { memoryManager } from "@/lib/memory-manager";
 
 // Detect Safari mobile for performance optimizations
@@ -120,28 +124,57 @@ function CameraController({
   return null;
 }
 
-// Rotatable directional light controlled by lightAngle
+// The scene's single light source: a point light on a sphere around the
+// model's centre. Offsets are radial angles in degrees — X rotates the light
+// around the vertical axis, Y lifts or lowers it
+const DEG = Math.PI / 180;
+
+// PCF blur radius in shadow-map texels: the farther the light, and the
+// dimmer it is, the softer the shadow; diffusion blurs it further. Capped —
+// a wide PCF kernel turns into visible grain
+const shadowRadius = (distance: number, intensity: number, diffusion: number) =>
+  Math.min(30, (2 + distance * 0.09 + Math.max(0, DEFAULT_LIGHT_INTENSITY - intensity) * 0.8) * (1 + diffusion));
+
 function LightController() {
-  const lightRef = useRef<THREE.DirectionalLight>(null);
-  const lightAngle = useEditorStore((s) => s.lightAngle);
+  const color = useEditorStore((s) => s.lightColor);
+  const intensity = useEditorStore((s) => s.lightIntensity);
+  const distance = useEditorStore((s) => s.lightDistance);
+  const offsetX = useEditorStore((s) => s.lightOffsetX);
+  const offsetY = useEditorStore((s) => s.lightOffsetY);
+  const diffusion = useEditorStore((s) => s.lightDiffusion);
 
   useEffect(() => {
-    if (!lightRef.current) return;
-    const radius = 50;
-    lightRef.current.position.set(
-      Math.sin(lightAngle) * radius,
-      Math.cos(lightAngle) * radius * 0.5 + 10,
-      Math.cos(lightAngle) * radius,
-    );
-    lightRef.current.lookAt(0, 0, 0);
-  }, [lightAngle]);
+    setLightDiffusion(diffusion);
+  }, [diffusion]);
+
+  const position = useMemo(() => {
+    const ax = offsetX * DEG;
+    const ay = offsetY * DEG;
+    return [
+      Math.sin(ax) * Math.cos(ay) * distance,
+      Math.sin(ay) * distance,
+      Math.cos(ax) * Math.cos(ay) * distance,
+    ] as [number, number, number];
+  }, [distance, offsetX, offsetY]);
+
+  const radius = shadowRadius(distance, intensity, diffusion);
 
   return (
-    <directionalLight
-      ref={lightRef}
-      intensity={2.0}
-      color="#ffffff"
-      castShadow={false}
+    <pointLight
+      position={position}
+      intensity={intensity}
+      color={color}
+      decay={0}
+      castShadow
+      shadow-mapSize-width={2048}
+      shadow-mapSize-height={2048}
+      shadow-camera-near={0.5}
+      shadow-camera-far={1000}
+      shadow-radius={radius}
+      // The model is ~100 units wide, so the bias has to be large enough
+      // to keep front faces from shadowing themselves
+      shadow-bias={-0.0005}
+      shadow-normalBias={1.5}
     />
   );
 }
@@ -234,15 +267,18 @@ function Plate({ groupRef }: { groupRef: React.RefObject<THREE.Group | null> }) 
 
   return (
     <group ref={pivotRef} rotation={[0, MODEL_FACE_ROTATION, 0]}>
-      <mesh ref={meshRef}>
+      <mesh ref={meshRef} receiveShadow>
         <planeGeometry args={[4000, 4000]} />
         <meshPhysicalMaterial
+          {...LIGHT_DIFFUSION_SHADER}
           color={useCustomColor ? customColor : "#ffffff"}
           roughness={Math.max(0.01, roughness)}
-          metalness={metalness}
+          // A custom color is a coat of paint: a fully metallic surface has no
+          // diffuse term, so the light and the cast shadow would be invisible
+          metalness={useCustomColor ? 0 : metalness}
           clearcoat={clearcoat}
           clearcoatRoughness={Math.max(0.01, clearcoat > 0 ? roughness * 0.3 : 0.01)}
-          reflectivity={metalness > 0.5 ? 1.0 : 0.5}
+          reflectivity={useCustomColor ? 0.5 : metalness > 0.5 ? 1.0 : 0.5}
           envMapIntensity={Math.max(0.1, useEnvironment ? envMapIntensity : 0.2)}
           side={THREE.DoubleSide}
         />
@@ -351,6 +387,7 @@ export const ModelPreview = React.memo<ModelPreviewProps>(
     const saturation = useEditorStore((s) => s.saturation);
     const sceneGridEnabled = useEditorStore((s) => s.sceneGridEnabled);
     const plateEnabled = useEditorStore((s) => s.plateEnabled);
+    const lightRenderShadows = useEditorStore((s) => s.lightRenderShadows);
     const positionOffsetX = useEditorStore((s) => s.positionOffsetX);
     const positionOffsetY = useEditorStore((s) => s.positionOffsetY);
     const positionOffsetZ = useEditorStore((s) => s.positionOffsetZ);
@@ -501,7 +538,7 @@ export const ModelPreview = React.memo<ModelPreviewProps>(
 
     return (
       <Canvas
-        shadows={!isSafariMobileDevice}
+        shadows={isSafariMobileDevice ? false : "percentage"}
         camera={{
           position: isMobile ? [0, 20, 180] : [0, 0, 150],
           fov: isMobile ? 65 : 50,
@@ -539,16 +576,11 @@ export const ModelPreview = React.memo<ModelPreviewProps>(
           <ExposureController />
           <CameraController orbitRef={orbitRef} isMobile={isMobile} />
 
-          <ambientLight intensity={0.4} color="#ffffff" />
-
           <LightController />
 
-          <directionalLight
-            position={[-10, -10, -5]}
-            intensity={0.5}
-            color="#d4edff"
-            castShadow={false}
-          />
+          {/* Not a light source the user controls: a faint fill so that
+              shadowed areas and unlit faces stay readable instead of black */}
+          <ambientLight intensity={0.35} color="#ffffff" />
 
           {!isSafariMobileDevice && environment}
 
@@ -584,8 +616,9 @@ export const ModelPreview = React.memo<ModelPreviewProps>(
                     ? envMapIntensity
                     : 0.2
               }
-              receiveShadow={false}
-              castShadow={false}
+              // The model always casts onto the plate; self-shadowing is optional
+              receiveShadow={lightRenderShadows}
+              castShadow={!isSafariMobileDevice}
               isHollowSvg={isHollowSvg}
               spread={0}
               isMobile={isMobile}

@@ -1,6 +1,10 @@
 import { create } from "zustand";
 import { MATERIAL_PRESETS, LIGHT_MODE_COLOR } from "@/lib/constants";
 
+// Below π (which would light a white facing surface to full albedo on its
+// own, since decay is 0) because the environment lighting adds on top
+export const DEFAULT_LIGHT_INTENSITY = 2.5;
+
 const initialPreset =
   MATERIAL_PRESETS.find((p) => p.name === "matte_metal") || MATERIAL_PRESETS[0];
 
@@ -75,8 +79,14 @@ interface EditorState {
 
   // --- NEW STATE ---
 
-  // Lighting bar
-  lightAngle: number;
+  // Light — the scene's single light source
+  lightColor: string;
+  lightIntensity: number;
+  lightDistance: number;
+  lightOffsetX: number;
+  lightOffsetY: number;
+  lightRenderShadows: boolean;
+  lightDiffusion: number;
 
   // Effects
   effectType: "none" | "ascii";
@@ -191,8 +201,14 @@ interface EditorState {
   ) => void;
   clearCompletedVideo: () => void;
 
-  // New actions
-  setLightAngle: (angle: number) => void;
+  // Light actions
+  setLightColor: (v: string) => void;
+  setLightIntensity: (v: number) => void;
+  setLightDistance: (v: number) => void;
+  setLightOffsetX: (v: number) => void;
+  setLightOffsetY: (v: number) => void;
+  setLightRenderShadows: (v: boolean) => void;
+  setLightDiffusion: (v: number) => void;
 
   setEffectType: (type: "none" | "ascii") => void;
   setAsciiSize: (v: number) => void;
@@ -302,7 +318,13 @@ export const useEditorStore = create<EditorState>((set) => ({
   completedVideoFileName: null,
 
   // New initial state
-  lightAngle: Math.PI / 4,
+  lightColor: "#ffffff",
+  lightIntensity: DEFAULT_LIGHT_INTENSITY,
+  lightDistance: 50,
+  lightOffsetX: 0,
+  lightOffsetY: 0,
+  lightRenderShadows: true,
+  lightDiffusion: 0,
 
   effectType: "none",
   asciiSize: 15,
@@ -423,8 +445,14 @@ export const useEditorStore = create<EditorState>((set) => ({
       completedVideoFileName: null,
     }),
 
-  // New actions
-  setLightAngle: (angle) => set({ lightAngle: angle }),
+  // Light actions
+  setLightColor: (v) => set({ lightColor: v }),
+  setLightIntensity: (v) => set({ lightIntensity: v }),
+  setLightDistance: (v) => set({ lightDistance: v }),
+  setLightOffsetX: (v) => set({ lightOffsetX: v }),
+  setLightOffsetY: (v) => set({ lightOffsetY: v }),
+  setLightRenderShadows: (v) => set({ lightRenderShadows: v }),
+  setLightDiffusion: (v) => set({ lightDiffusion: v }),
 
   setEffectType: (type) => set({ effectType: type }),
   setAsciiSize: (v) => set({ asciiSize: v }),
@@ -534,7 +562,13 @@ export const useEditorStore = create<EditorState>((set) => ({
       bloomIntensity: 1.0,
       bloomMipmapBlur: true,
 
-      lightAngle: Math.PI / 4,
+      lightColor: "#ffffff",
+      lightIntensity: DEFAULT_LIGHT_INTENSITY,
+      lightDistance: 50,
+      lightOffsetX: 0,
+      lightOffsetY: 0,
+      lightRenderShadows: true,
+  lightDiffusion: 0,
       effectType: "none",
       asciiSize: 15,
       asciiBrightness: 2,

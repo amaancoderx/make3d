@@ -18,6 +18,7 @@ export function MinimalControls({ activeSection, onSectionChange }: MinimalContr
     <div className="text-[12px] uppercase tracking-wide">
       <GeometrySection isOpen={activeSection === "geometry"} onToggle={() => toggleSection("geometry")} />
       <MaterialSection isOpen={activeSection === "material"} onToggle={() => toggleSection("material")} />
+      <LightSection isOpen={activeSection === "light"} onToggle={() => toggleSection("light")} />
       <EnvironmentSection isOpen={activeSection === "environment"} onToggle={() => toggleSection("environment")} />
       <EffectsSection isOpen={activeSection === "effects"} onToggle={() => toggleSection("effects")} />
       <PostProcessingSection isOpen={activeSection === "postprocessing"} onToggle={() => toggleSection("postprocessing")} />
@@ -239,6 +240,51 @@ function MaterialSection({ isOpen, onToggle }: { isOpen: boolean; onToggle: () =
               />
             </div>
           </AnimatedSection>
+        </div>
+      </AnimatedSection>
+    </div>
+  );
+}
+
+function LightSection({ isOpen, onToggle }: { isOpen: boolean; onToggle: () => void }) {
+  const color = useEditorStore((s) => s.lightColor);
+  const setColor = useEditorStore((s) => s.setLightColor);
+  const intensity = useEditorStore((s) => s.lightIntensity);
+  const setIntensity = useEditorStore((s) => s.setLightIntensity);
+  const distance = useEditorStore((s) => s.lightDistance);
+  const setDistance = useEditorStore((s) => s.setLightDistance);
+  const offsetX = useEditorStore((s) => s.lightOffsetX);
+  const setOffsetX = useEditorStore((s) => s.setLightOffsetX);
+  const offsetY = useEditorStore((s) => s.lightOffsetY);
+  const setOffsetY = useEditorStore((s) => s.setLightOffsetY);
+  const renderShadows = useEditorStore((s) => s.lightRenderShadows);
+  const setRenderShadows = useEditorStore((s) => s.setLightRenderShadows);
+  const diffusion = useEditorStore((s) => s.lightDiffusion);
+  const setDiffusion = useEditorStore((s) => s.setLightDiffusion);
+
+  return (
+    <div>
+      <SectionHeader title="LIGHT" isOpen={isOpen} onToggle={onToggle} />
+      <AnimatedSection isOpen={isOpen}>
+        <div className="px-4 py-1 pb-3" style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+          <div className="flex items-center justify-between py-2.5">
+            <span className="text-[12px] tracking-[0.06em] text-white/50">COLOR</span>
+            <input
+              type="color"
+              value={color}
+              onChange={(e) => setColor(e.target.value)}
+              className="h-7 w-14 cursor-pointer rounded-sm border border-white/[0.12] bg-transparent"
+            />
+          </div>
+          <SliderRow label="INTENSITY" value={intensity} onChange={setIntensity} min={0} max={10} step={0.1} />
+          <SliderRow label="DISTANCE" value={distance} onChange={setDistance} min={10} max={200} step={1} />
+          <Divider />
+          <SliderRow label="X OFFSET" value={offsetX} onChange={setOffsetX} min={-180} max={180} step={1} />
+          <SliderRow label="Y OFFSET" value={offsetY} onChange={setOffsetY} min={-90} max={90} step={1} />
+          <Divider />
+          <SliderRow label="DIFFUSION" value={diffusion} onChange={setDiffusion} min={0} max={1} step={0.01} />
+          <Divider />
+          <ToggleRow label="RENDER SHADOWS" value={renderShadows} onChange={setRenderShadows} />
         </div>
       </AnimatedSection>
     </div>
