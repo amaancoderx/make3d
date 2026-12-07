@@ -83,7 +83,12 @@ function ExposureController() {
   return null;
 }
 
-// Controls camera FOV and handles reset requests
+// Mobile's starting view sits slightly above the equator: position (0, 20, 180)
+const MOBILE_START_POLAR = Math.acos(20 / Math.hypot(20, 180));
+
+// Controls camera FOV, places the camera from its stored spherical settings,
+// mirrors live camera movement (drag, zoom, autoRotate) back into the store,
+// and handles reset requests
 function CameraController({
   orbitRef,
   isMobile,
@@ -94,7 +99,16 @@ function CameraController({
   const { camera } = useThree();
   const fov = useEditorStore((s) => s.cameraFov);
   const resetKey = useEditorStore((s) => s.cameraResetKey);
+  const targetX = useEditorStore((s) => s.cameraTargetX);
+  const targetY = useEditorStore((s) => s.cameraTargetY);
+  const distance = useEditorStore((s) => s.cameraDistance);
+  const azimuth = useEditorStore((s) => s.cameraAzimuth);
+  const polar = useEditorStore((s) => s.cameraPolar);
   const firstRun = useRef(true);
+  const initialRun = useRef(true);
+  // Throttles store write-backs from the controls' change event (~10 Hz)
+  const lastSync = useRef(0);
+  const applying = useRef(false);
 
   useEffect(() => {
     if (camera instanceof THREE.PerspectiveCamera) {
@@ -103,23 +117,75 @@ function CameraController({
     }
   }, [camera, fov]);
 
+  // Place the camera from its stored settings: spherical coordinates around
+  // the look-at point (target X/Y at depth 0). Azimuth wraps around the
+  // vertical axis, polar tilts from it.
+  useEffect(() => {
+    // On mount, adopt the Canvas's device-specific starting view into the
+    // store (mobile starts slightly above and farther out), then let the
+    // store values below place the camera.
+    if (initialRun.current) {
+      initialRun.current = false;
+      if (isMobile) {
+        const store = useEditorStore.getState();
+        store.setCameraPolar(MOBILE_START_POLAR);
+        store.setCameraDistance(180);
+        return;
+      }
+    }
+    if (!(camera instanceof THREE.PerspectiveCamera)) return;
+    applying.current = true;
+    const sinPolar = Math.sin(polar);
+    camera.position.set(
+      targetX + distance * sinPolar * Math.sin(azimuth),
+      targetY + distance * Math.cos(polar),
+      distance * sinPolar * Math.cos(azimuth),
+    );
+    if (orbitRef.current) {
+      orbitRef.current.target.set(targetX, targetY, 0);
+      orbitRef.current.update();
+    }
+    camera.updateProjectionMatrix();
+    applying.current = false;
+  }, [camera, orbitRef, targetX, targetY, distance, azimuth, polar]);
+
+  // Mirror the controls' live state (user drags, zoom, autoRotate) into the
+  // store so the CAMERA section always shows the current view. Throttled to
+  // avoid a store update on every frame.
+  useEffect(() => {
+    const controls = orbitRef.current;
+    if (!controls) return;
+    const sync = () => {
+      if (applying.current) return;
+      const now = performance.now();
+      if (now - lastSync.current < 100) return;
+      lastSync.current = now;
+      const store = useEditorStore.getState();
+      store.setCameraAzimuth(controls.getAzimuthalAngle());
+      store.setCameraPolar(controls.getPolarAngle());
+      store.setCameraDistance(
+        camera.position.distanceTo(controls.target),
+      );
+    };
+    controls.addEventListener("change", sync);
+    return () => controls.removeEventListener("change", sync);
+  }, [orbitRef, camera]);
+
   useEffect(() => {
     if (firstRun.current) {
       firstRun.current = false;
       return;
     }
-    if (camera instanceof THREE.PerspectiveCamera) {
-      if (isMobile) {
-        camera.position.set(0, 20, 180);
-      } else {
-        camera.position.set(0, 0, 150);
-      }
-      camera.updateProjectionMatrix();
-    }
+    const store = useEditorStore.getState();
+    store.setCameraTargetX(0);
+    store.setCameraTargetY(0);
+    store.setCameraAzimuth(0);
+    store.setCameraPolar(isMobile ? MOBILE_START_POLAR : Math.PI / 2);
+    store.setCameraDistance(isMobile ? 180 : 150);
     if (orbitRef.current && typeof orbitRef.current.reset === "function") {
       orbitRef.current.reset();
     }
-  }, [resetKey, camera, isMobile, orbitRef]);
+  }, [resetKey, isMobile, orbitRef]);
 
   return null;
 }
@@ -179,7 +245,9 @@ function LightController() {
   );
 }
 
-// Applies per-axis rotation speeds to the model group each frame
+// Applies the model's base rotation plus per-axis rotation speeds. Speeds
+// accumulate in a ref each frame; the base rotation comes from the store, so
+// the two compose cleanly instead of the frame loop overwriting React props.
 function ModelRotator({
   groupRef,
 }: {
@@ -188,13 +256,32 @@ function ModelRotator({
   const rotationSpeedX = useEditorStore((s) => s.rotationSpeedX);
   const rotationSpeedY = useEditorStore((s) => s.rotationSpeedY);
   const rotationSpeedZ = useEditorStore((s) => s.rotationSpeedZ);
+  const baseX = useEditorStore((s) => s.modelRotationX);
+  const baseY = useEditorStore((s) => s.modelRotationY);
+  const baseZ = useEditorStore((s) => s.modelRotationZ);
+  const acc = useRef(new THREE.Euler());
+
+  useEffect(() => {
+    const g = groupRef.current;
+    if (!g) return;
+    g.rotation.set(
+      baseX + acc.current.x,
+      baseY + acc.current.y,
+      baseZ + acc.current.z,
+    );
+  }, [groupRef, baseX, baseY, baseZ]);
 
   useFrame((_, delta) => {
     const g = groupRef.current;
     if (!g) return;
-    g.rotation.x += rotationSpeedX * delta;
-    g.rotation.y += rotationSpeedY * delta;
-    g.rotation.z += rotationSpeedZ * delta;
+    acc.current.x += rotationSpeedX * delta;
+    acc.current.y += rotationSpeedY * delta;
+    acc.current.z += rotationSpeedZ * delta;
+    g.rotation.set(
+      baseX + acc.current.x,
+      baseY + acc.current.y,
+      baseZ + acc.current.z,
+    );
   });
   return null;
 }
@@ -349,6 +436,8 @@ export const ModelPreview = React.memo<ModelPreviewProps>(
     // Use fine-grained selectors for all state
     const depth = useEditorStore((state) => state.depth);
     const modelRotationY = useEditorStore((state) => state.modelRotationY);
+    const modelRotationX = useEditorStore((state) => state.modelRotationX);
+    const modelRotationZ = useEditorStore((state) => state.modelRotationZ);
     const bevelEnabled = useEditorStore((state) => state.bevelEnabled);
     const bevelThickness = useEditorStore((state) => state.bevelThickness);
     const bevelSize = useEditorStore((state) => state.bevelSize);
@@ -593,7 +682,7 @@ export const ModelPreview = React.memo<ModelPreviewProps>(
 
           <group
             ref={modelGroupRef}
-            rotation={[0, modelRotationY, 0]}
+            rotation={[modelRotationX, modelRotationY, modelRotationZ]}
             position={[positionOffsetX, positionOffsetY, positionOffsetZ]}>
             <SVGModel
               svgData={svgData}
@@ -646,7 +735,6 @@ export const ModelPreview = React.memo<ModelPreviewProps>(
           enablePan={true}
           enableZoom={true}
           enableRotate={true}
-          target={[0, 0, 0]}
         />
       </Canvas>
     );

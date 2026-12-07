@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import { useEditorStore } from "@/lib/store";
 import { MATERIAL_PRESETS, ENVIRONMENT_PRESETS } from "@/lib/constants";
 import { ChevronDown } from "lucide-react";
@@ -58,12 +59,35 @@ function AnimatedSection({ isOpen, children }: { isOpen: boolean; children: Reac
 }
 
 function SliderRow({
-  label, value, onChange, min = 0, max = 100, step = 1,
+  label, value, onChange, min = 0, max = 100, step = 1, editable = false,
 }: {
   label: string; value: number; onChange: (v: number) => void;
   min?: number; max?: number; step?: number;
+  // Double-click the value to type an exact number; blur or Enter applies it
+  editable?: boolean;
 }) {
   const decimals = step < 0.01 ? 3 : step < 0.1 ? 2 : step < 1 ? 1 : 0;
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (editing) inputRef.current?.select();
+  }, [editing]);
+
+  const startEditing = () => {
+    setDraft(value.toFixed(decimals));
+    setEditing(true);
+  };
+
+  const commit = () => {
+    const parsed = parseFloat(draft.replace(",", "."));
+    if (!Number.isNaN(parsed)) {
+      onChange(Math.min(max, Math.max(min, parsed)));
+    }
+    setEditing(false);
+  };
+
   return (
     <div className="flex items-center justify-between py-2.5">
       <span className="text-[12px] tracking-[0.06em] text-white/50">{label}</span>
@@ -87,9 +111,30 @@ function SliderRow({
             [&::-moz-range-thumb]:border-0
             [&::-moz-range-thumb]:bg-white"
         />
-        <span className="w-10 text-right text-[12px] tabular-nums text-white/65">
-          {value.toFixed(decimals)}
-        </span>
+        {editing ? (
+          <input
+            ref={inputRef}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") commit();
+              if (e.key === "Escape") setEditing(false);
+            }}
+            inputMode="decimal"
+            className="w-10 rounded-sm border border-white/[0.25] bg-white/[0.06] px-1 text-right
+              text-[12px] tabular-nums text-white outline-none"
+          />
+        ) : (
+          <span
+            onDoubleClick={editable ? startEditing : undefined}
+            className={`w-10 text-right text-[12px] tabular-nums text-white/65 ${
+              editable ? "cursor-text" : ""
+            }`}
+          >
+            {value.toFixed(decimals)}
+          </span>
+        )}
       </div>
     </div>
   );
@@ -478,12 +523,31 @@ function CameraSection({ isOpen, onToggle }: { isOpen: boolean; onToggle: () => 
   const cameraFov = useEditorStore((s) => s.cameraFov);
   const setCameraFov = useEditorStore((s) => s.setCameraFov);
   const triggerCameraReset = useEditorStore((s) => s.triggerCameraReset);
+  const cameraTargetX = useEditorStore((s) => s.cameraTargetX);
+  const cameraTargetY = useEditorStore((s) => s.cameraTargetY);
+  const cameraDistance = useEditorStore((s) => s.cameraDistance);
+  const cameraAzimuth = useEditorStore((s) => s.cameraAzimuth);
+  const cameraPolar = useEditorStore((s) => s.cameraPolar);
+  const setCameraTargetX = useEditorStore((s) => s.setCameraTargetX);
+  const setCameraTargetY = useEditorStore((s) => s.setCameraTargetY);
+  const setCameraDistance = useEditorStore((s) => s.setCameraDistance);
+  const setCameraAzimuth = useEditorStore((s) => s.setCameraAzimuth);
+  const setCameraPolar = useEditorStore((s) => s.setCameraPolar);
+
+  const DEG = 180 / Math.PI;
 
   return (
     <div>
       <SectionHeader title="CAMERA" isOpen={isOpen} onToggle={onToggle} />
       <AnimatedSection isOpen={isOpen}>
         <div className="px-4 py-1 pb-3" style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+          <SliderRow label="TARGET X" value={cameraTargetX} onChange={setCameraTargetX} min={-200} max={200} step={1} />
+          <SliderRow label="TARGET Y" value={cameraTargetY} onChange={setCameraTargetY} min={-200} max={200} step={1} />
+          <SliderRow label="DISTANCE" value={cameraDistance} onChange={setCameraDistance} min={10} max={500} step={1} />
+          <Divider />
+          <SliderRow label="AZIMUTH" value={cameraAzimuth * DEG} onChange={(v) => setCameraAzimuth(v / DEG)} min={-180} max={180} step={1} editable />
+          <SliderRow label="POLAR" value={cameraPolar * DEG} onChange={(v) => setCameraPolar(v / DEG)} min={0} max={180} step={1} editable />
+          <Divider />
           <SliderRow label="FOV" value={cameraFov} onChange={setCameraFov} min={20} max={120} step={1} />
           <div className="pt-2">
             <ActionButton label="RESET CAMERA" onClick={triggerCameraReset} />
@@ -599,12 +663,23 @@ function RotationSection({ isOpen, onToggle }: { isOpen: boolean; onToggle: () =
   const setRotationSpeedY = useEditorStore((s) => s.setRotationSpeedY);
   const rotationSpeedZ = useEditorStore((s) => s.rotationSpeedZ);
   const setRotationSpeedZ = useEditorStore((s) => s.setRotationSpeedZ);
+  const modelRotationX = useEditorStore((s) => s.modelRotationX);
+  const modelRotationY = useEditorStore((s) => s.modelRotationY);
+  const modelRotationZ = useEditorStore((s) => s.modelRotationZ);
+  const setModelRotationX = useEditorStore((s) => s.setModelRotationX);
+  const setModelRotationY = useEditorStore((s) => s.setModelRotationY);
+  const setModelRotationZ = useEditorStore((s) => s.setModelRotationZ);
+  const DEG = 180 / Math.PI;
 
   return (
     <div>
       <SectionHeader title="ROTATION" isOpen={isOpen} onToggle={onToggle} />
       <AnimatedSection isOpen={isOpen}>
         <div className="px-4 py-1 pb-3" style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+          <SliderRow label="X ANGLE" value={modelRotationX * DEG} onChange={(v) => setModelRotationX(v / DEG)} min={-180} max={180} step={1} />
+          <SliderRow label="Y ANGLE" value={modelRotationY * DEG} onChange={(v) => setModelRotationY(v / DEG)} min={-180} max={180} step={1} />
+          <SliderRow label="Z ANGLE" value={modelRotationZ * DEG} onChange={(v) => setModelRotationZ(v / DEG)} min={-180} max={180} step={1} />
+          <Divider />
           <SliderRow label="X SPEED" value={rotationSpeedX} onChange={setRotationSpeedX} min={-2} max={2} step={0.05} />
           <SliderRow label="Y SPEED" value={rotationSpeedY} onChange={setRotationSpeedY} min={-2} max={2} step={0.05} />
           <SliderRow label="Z SPEED" value={rotationSpeedZ} onChange={setRotationSpeedZ} min={-2} max={2} step={0.05} />

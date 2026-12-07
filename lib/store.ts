@@ -16,7 +16,9 @@ interface EditorState {
   svgProcessingError: string | null;
   depth: number;
   isHollowSvg: boolean;
+  modelRotationX: number;
   modelRotationY: number;
+  modelRotationZ: number;
 
   // Bevel Options
   bevelEnabled: boolean;
@@ -112,6 +114,13 @@ interface EditorState {
   // Camera
   cameraFov: number;
   cameraResetKey: number;
+  // Look-at point relative to the model centre. The camera position is
+  // spherical around that point: distance plus azimuth/polar angles (radians)
+  cameraTargetX: number;
+  cameraTargetY: number;
+  cameraDistance: number;
+  cameraAzimuth: number;
+  cameraPolar: number;
 
   // Scene
   sceneGridEnabled: boolean;
@@ -145,6 +154,8 @@ interface EditorState {
   setDepth: (depth: number) => void;
   setIsHollowSvg: (hollow: boolean) => void;
   setModelRotationY: (rotation: number) => void;
+  setModelRotationX: (rotation: number) => void;
+  setModelRotationZ: (rotation: number) => void;
 
   setBevelEnabled: (enabled: boolean) => void;
   setBevelThickness: (thickness: number) => void;
@@ -230,6 +241,11 @@ interface EditorState {
 
   setCameraFov: (v: number) => void;
   triggerCameraReset: () => void;
+  setCameraTargetX: (v: number) => void;
+  setCameraTargetY: (v: number) => void;
+  setCameraDistance: (v: number) => void;
+  setCameraAzimuth: (v: number) => void;
+  setCameraPolar: (v: number) => void;
 
   setSceneGridEnabled: (v: boolean) => void;
 
@@ -265,7 +281,9 @@ export const useEditorStore = create<EditorState>((set) => ({
   svgProcessingError: null,
   depth: 1,
   isHollowSvg: false,
+  modelRotationX: 0,
   modelRotationY: 0,
+  modelRotationZ: 0,
 
   bevelEnabled: false,
   bevelThickness: 0.0,
@@ -346,6 +364,11 @@ export const useEditorStore = create<EditorState>((set) => ({
 
   cameraFov: 50,
   cameraResetKey: 0,
+  cameraTargetX: 0,
+  cameraTargetY: 0,
+  cameraDistance: 150,
+  cameraAzimuth: 0,
+  cameraPolar: Math.PI / 2,
 
   sceneGridEnabled: false,
 
@@ -375,6 +398,8 @@ export const useEditorStore = create<EditorState>((set) => ({
   setDepth: (depth) => set({ depth }),
   setIsHollowSvg: (hollow) => set({ isHollowSvg: hollow }),
   setModelRotationY: (rotation) => set({ modelRotationY: rotation }),
+  setModelRotationX: (rotation) => set({ modelRotationX: rotation }),
+  setModelRotationZ: (rotation) => set({ modelRotationZ: rotation }),
 
   setBevelEnabled: (enabled) => set({ bevelEnabled: enabled }),
   setBevelThickness: (thickness) => set({ bevelThickness: thickness }),
@@ -474,6 +499,11 @@ export const useEditorStore = create<EditorState>((set) => ({
 
   setCameraFov: (v) => set({ cameraFov: v }),
   triggerCameraReset: () => set((s) => ({ cameraResetKey: s.cameraResetKey + 1 })),
+  setCameraTargetX: (v) => set({ cameraTargetX: v }),
+  setCameraTargetY: (v) => set({ cameraTargetY: v }),
+  setCameraDistance: (v) => set({ cameraDistance: v }),
+  setCameraAzimuth: (v) => set({ cameraAzimuth: v }),
+  setCameraPolar: (v) => set({ cameraPolar: v }),
 
   setSceneGridEnabled: (v) => set({ sceneGridEnabled: v }),
 
@@ -526,7 +556,9 @@ export const useEditorStore = create<EditorState>((set) => ({
     set(() => ({
       depth: 1,
       isHollowSvg: false,
+      modelRotationX: 0,
       modelRotationY: 0,
+      modelRotationZ: 0,
 
       bevelEnabled: false,
       bevelThickness: 0.0,
@@ -589,6 +621,11 @@ export const useEditorStore = create<EditorState>((set) => ({
 
       cameraFov: 50,
       cameraResetKey: 0,
+      cameraTargetX: 0,
+      cameraTargetY: 0,
+      cameraDistance: 150,
+      cameraAzimuth: 0,
+      cameraPolar: Math.PI / 2,
 
       sceneGridEnabled: false,
 
