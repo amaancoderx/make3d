@@ -201,7 +201,7 @@ const DEG = Math.PI / 180;
 const shadowRadius = (distance: number, intensity: number, diffusion: number) =>
   Math.min(30, (2 + distance * 0.09 + Math.max(0, DEFAULT_LIGHT_INTENSITY - intensity) * 0.8) * (1 + diffusion));
 
-function LightController() {
+export function LightController() {
   const color = useEditorStore((s) => s.lightColor);
   const intensity = useEditorStore((s) => s.lightIntensity);
   const distance = useEditorStore((s) => s.lightDistance);
@@ -248,7 +248,7 @@ function LightController() {
 // Applies the model's base rotation plus per-axis rotation speeds. Speeds
 // accumulate in a ref each frame; the base rotation comes from the store, so
 // the two compose cleanly instead of the frame loop overwriting React props.
-function ModelRotator({
+export function ModelRotator({
   groupRef,
 }: {
   groupRef: React.RefObject<THREE.Group | null>;
@@ -318,7 +318,7 @@ const meshBoundsInPlateFrame = (mesh: THREE.Mesh, plate: THREE.Object3D) => {
 // group so it turns with it, and is yawed like the extruded shape so it is
 // parallel to that shape's back face. The camera passes straight through it
 // (no collision), so it is rendered double-sided
-function Plate({ groupRef }: { groupRef: React.RefObject<THREE.Group | null> }) {
+export function Plate({ groupRef }: { groupRef: React.RefObject<THREE.Group | null> }) {
   const pivotRef = useRef<THREE.Group>(null);
   const meshRef = useRef<THREE.Mesh>(null);
   const box = useMemo(() => new THREE.Box3(), []);
@@ -372,6 +372,114 @@ function Plate({ groupRef }: { groupRef: React.RefObject<THREE.Group | null> }) 
       </mesh>
     </group>
   );
+}
+
+// The editor's post-processing stack (bloom, chromatic aberration, film
+// grain, contrast/saturation), driven by the store. Shared with the crop
+// export modal so both canvases render the same look
+export function EditorEffects({
+  isMobile,
+  isSafariMobileDevice,
+}: {
+  isMobile: boolean;
+  isSafariMobileDevice: boolean;
+}) {
+  const useBloom = useEditorStore((state) => state.useBloom);
+  const bloomIntensity = useEditorStore((state) => state.bloomIntensity);
+  const bloomMipmapBlur = useEditorStore((state) => state.bloomMipmapBlur);
+  const ppBloomEnabled = useEditorStore((s) => s.ppBloomEnabled);
+  const ppBloomStrength = useEditorStore((s) => s.ppBloomStrength);
+  const ppChromaticEnabled = useEditorStore((s) => s.ppChromaticEnabled);
+  const ppChromaticOffset = useEditorStore((s) => s.ppChromaticOffset);
+  const ppFilmEnabled = useEditorStore((s) => s.ppFilmEnabled);
+  const ppFilmIntensity = useEditorStore((s) => s.ppFilmIntensity);
+  const contrast = useEditorStore((s) => s.contrast);
+  const saturation = useEditorStore((s) => s.saturation);
+
+  const chromaticOffset = useMemo(
+    () => new THREE.Vector2(ppChromaticOffset, ppChromaticOffset),
+    [ppChromaticOffset],
+  );
+
+  return useMemo(() => {
+    // Disable EffectComposer entirely on Safari mobile to prevent freezing
+    if (isSafariMobileDevice) {
+      return null;
+    }
+
+    const msaaSamples = isMobile ? 4 : 8;
+    const passes: React.ReactElement[] = [];
+    if (useBloom) {
+      passes.push(
+        <Bloom
+          key="bloom-main"
+          intensity={bloomIntensity * 0.8}
+          luminanceThreshold={0.9}
+          luminanceSmoothing={0.3}
+          mipmapBlur={bloomMipmapBlur}
+          radius={0.4}
+        />,
+      );
+    }
+    if (ppBloomEnabled) {
+      passes.push(
+        <Bloom
+          key="bloom-pp"
+          intensity={ppBloomStrength}
+          luminanceThreshold={0.6}
+          luminanceSmoothing={0.4}
+          mipmapBlur={true}
+          radius={0.7}
+        />,
+      );
+    }
+    if (ppChromaticEnabled) {
+      passes.push(
+        <ChromaticAberration
+          key="chromatic"
+          offset={chromaticOffset}
+          radialModulation={false}
+          modulationOffset={0}
+        />,
+      );
+    }
+    if (ppFilmEnabled) {
+      passes.push(
+        <Noise
+          key="noise"
+          opacity={ppFilmIntensity}
+          blendFunction={BlendFunction.OVERLAY}
+          premultiply
+        />,
+      );
+    }
+    passes.push(
+      <BrightnessContrast key="bc" brightness={0} contrast={contrast - 1} />,
+    );
+    passes.push(
+      <HueSaturation key="hs" saturation={saturation - 1} hue={0} />,
+    );
+
+    return (
+      <EffectComposer multisampling={msaaSamples}>
+        {passes as unknown as React.ReactElement}
+      </EffectComposer>
+    );
+  }, [
+    useBloom,
+    bloomIntensity,
+    bloomMipmapBlur,
+    ppBloomEnabled,
+    ppBloomStrength,
+    ppChromaticEnabled,
+    chromaticOffset,
+    ppFilmEnabled,
+    ppFilmIntensity,
+    contrast,
+    saturation,
+    isMobile,
+    isSafariMobileDevice,
+  ]);
 }
 
 // Helper to attach context lost/restored listeners (Mindful Chase best-practice)
@@ -461,19 +569,6 @@ export const ModelPreview = React.memo<ModelPreviewProps>(
     const customHdriUrl = useEditorStore((state) => state.customHdriUrl);
     const autoRotate = useEditorStore((state) => state.autoRotate);
     const autoRotateSpeed = useEditorStore((state) => state.autoRotateSpeed);
-    const useBloom = useEditorStore((state) => state.useBloom);
-    const bloomIntensity = useEditorStore((state) => state.bloomIntensity);
-    const bloomMipmapBlur = useEditorStore((state) => state.bloomMipmapBlur);
-
-    // New state
-    const ppBloomEnabled = useEditorStore((s) => s.ppBloomEnabled);
-    const ppBloomStrength = useEditorStore((s) => s.ppBloomStrength);
-    const ppChromaticEnabled = useEditorStore((s) => s.ppChromaticEnabled);
-    const ppChromaticOffset = useEditorStore((s) => s.ppChromaticOffset);
-    const ppFilmEnabled = useEditorStore((s) => s.ppFilmEnabled);
-    const ppFilmIntensity = useEditorStore((s) => s.ppFilmIntensity);
-    const contrast = useEditorStore((s) => s.contrast);
-    const saturation = useEditorStore((s) => s.saturation);
     const sceneGridEnabled = useEditorStore((s) => s.sceneGridEnabled);
     const plateEnabled = useEditorStore((s) => s.plateEnabled);
     const lightRenderShadows = useEditorStore((s) => s.lightRenderShadows);
@@ -519,91 +614,6 @@ export const ModelPreview = React.memo<ModelPreviewProps>(
         };
       }
     }, []);
-
-    const chromaticOffset = useMemo(
-      () => new THREE.Vector2(ppChromaticOffset, ppChromaticOffset),
-      [ppChromaticOffset],
-    );
-
-    const effects = useMemo(() => {
-      // Disable EffectComposer entirely on Safari mobile to prevent freezing
-      if (isSafariMobileDevice) {
-        return null;
-      }
-
-      const msaaSamples = isMobile ? 4 : 8;
-      const passes: React.ReactElement[] = [];
-      if (useBloom) {
-        passes.push(
-          <Bloom
-            key="bloom-main"
-            intensity={bloomIntensity * 0.8}
-            luminanceThreshold={0.9}
-            luminanceSmoothing={0.3}
-            mipmapBlur={bloomMipmapBlur}
-            radius={0.4}
-          />,
-        );
-      }
-      if (ppBloomEnabled) {
-        passes.push(
-          <Bloom
-            key="bloom-pp"
-            intensity={ppBloomStrength}
-            luminanceThreshold={0.6}
-            luminanceSmoothing={0.4}
-            mipmapBlur={true}
-            radius={0.7}
-          />,
-        );
-      }
-      if (ppChromaticEnabled) {
-        passes.push(
-          <ChromaticAberration
-            key="chromatic"
-            offset={chromaticOffset}
-            radialModulation={false}
-            modulationOffset={0}
-          />,
-        );
-      }
-      if (ppFilmEnabled) {
-        passes.push(
-          <Noise
-            key="noise"
-            opacity={ppFilmIntensity}
-            blendFunction={BlendFunction.OVERLAY}
-            premultiply
-          />,
-        );
-      }
-      passes.push(
-        <BrightnessContrast key="bc" brightness={0} contrast={contrast - 1} />,
-      );
-      passes.push(
-        <HueSaturation key="hs" saturation={saturation - 1} hue={0} />,
-      );
-
-      return (
-        <EffectComposer multisampling={msaaSamples}>
-          {passes as unknown as React.ReactElement}
-        </EffectComposer>
-      );
-    }, [
-      useBloom,
-      bloomIntensity,
-      bloomMipmapBlur,
-      ppBloomEnabled,
-      ppBloomStrength,
-      ppChromaticEnabled,
-      chromaticOffset,
-      ppFilmEnabled,
-      ppFilmIntensity,
-      contrast,
-      saturation,
-      isMobile,
-      isSafariMobileDevice,
-    ]);
 
     const environment = useMemo(() => {
       if (!useEnvironment) return null;
@@ -724,7 +734,10 @@ export const ModelPreview = React.memo<ModelPreviewProps>(
           <ModelRotator groupRef={modelGroupRef} />
         </Suspense>
 
-        {effects}
+        <EditorEffects
+          isMobile={isMobile}
+          isSafariMobileDevice={isSafariMobileDevice}
+        />
 
         <OrbitControls
           ref={orbitRef}
