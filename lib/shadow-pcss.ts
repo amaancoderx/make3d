@@ -197,3 +197,51 @@ export const resetShadowMaterials = (
   if (gl.info.programs) gl.info.programs.length = 0;
   gl.compile(scene, camera);
 };
+
+// The chunk patch is GLOBAL to the THREE module, and several canvases share
+// it (main viewport + crop modal): patching twice injects the GLSL twice and
+// the shader fails to compile with "function already has a body". So the
+// patch is applied once per size and reference-counted; it is restored only
+// when the last user unmounts.
+let originalChunk: string | null = null;
+let appliedSize = -1;
+let pcssRefCount = 0;
+
+export const acquirePcssShadow = (
+  gl: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  size: number,
+  samples: number,
+) => {
+  pcssRefCount++;
+  ensurePatched(size, samples);
+  // this canvas's materials may still be compiled against an older chunk
+  // (e.g. the other canvas applied a new softness) — always recompile here
+  resetShadowMaterials(gl, scene, camera);
+  return () => {
+    pcssRefCount--;
+    if (pcssRefCount <= 0) {
+      pcssRefCount = 0;
+      if (originalChunk) {
+        THREE.ShaderChunk.shadowmap_pars_fragment = originalChunk;
+        originalChunk = null;
+        appliedSize = -1;
+        resetShadowMaterials(gl, scene, camera);
+      }
+    }
+  };
+};
+
+const ensurePatched = (size: number, samples: number) => {
+  if (size === appliedSize) return;
+  if (!originalChunk) {
+    originalChunk = THREE.ShaderChunk.shadowmap_pars_fragment;
+  }
+  THREE.ShaderChunk.shadowmap_pars_fragment = patchShadowChunk(
+    originalChunk,
+    size,
+    samples,
+  );
+  appliedSize = size;
+};

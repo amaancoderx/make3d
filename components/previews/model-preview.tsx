@@ -20,7 +20,7 @@ import {
   setLightDiffusion,
 } from "@/lib/light-diffusion";
 import { memoryManager } from "@/lib/memory-manager";
-import { patchShadowChunk, resetShadowMaterials } from "@/lib/shadow-pcss";
+import { acquirePcssShadow } from "@/lib/shadow-pcss";
 
 // Detect Safari mobile for performance optimizations
 const isSafariMobile = (): boolean => {
@@ -224,13 +224,9 @@ export function ShadowSoftnessController() {
   }, [softness]);
 
   useEffect(() => {
-    const original = THREE.ShaderChunk.shadowmap_pars_fragment;
-    THREE.ShaderChunk.shadowmap_pars_fragment = patchShadowChunk(original, shadowSoftnessToSize(applied), PCSS_SHADOW_SAMPLES);
-    resetShadowMaterials(gl, scene, camera);
-    return () => {
-      THREE.ShaderChunk.shadowmap_pars_fragment = original;
-      resetShadowMaterials(gl, scene, camera);
-    };
+    // ref-counted singleton: the main viewport and the crop modal share one
+    // global chunk patch (double-patching breaks the shader compile)
+    return acquirePcssShadow(gl, scene, camera, shadowSoftnessToSize(applied), PCSS_SHADOW_SAMPLES);
   }, [applied, gl, scene, camera]);
 
   return null;

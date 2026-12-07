@@ -43,27 +43,35 @@ const hexaToAlpha = (color: string) => {
 
 const colorPart = (color: string) => color.slice(0, 7);
 
-// Camera state shared between the DOM event handlers and the frame loop
+// Camera state shared between the DOM event handlers and the frame loop.
+// The pose (position + look-at target) starts from the main editor's camera
+// so the crop frame matches what the user sees in the viewport
 interface CropCameraState {
-  panX: number;
-  panY: number;
-  distance: number;
+  position: THREE.Vector3;
+  target: THREE.Vector3;
   dragging: boolean;
   lastX: number;
   lastY: number;
 }
 
-// The crop camera always looks straight at the scene from the front (a single
-// fixed angle). Dragging pans it across two axes in the view plane, the wheel
-// dollies it in and out. It deliberately ignores the main editor's camera
-// look-at/angle settings
+// The crop camera starts from the main editor's camera pose. Dragging pans it
+// across the view plane, the wheel dollies along the view direction
 function CropCamera({ state }: { state: React.MutableRefObject<CropCameraState> }) {
   const { camera, gl } = useThree();
+  const fov = useEditorStore((s) => s.cameraFov);
+
+  // Same projection as the main viewport
+  useEffect(() => {
+    if (camera instanceof THREE.PerspectiveCamera && camera.fov !== fov) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
+  }, [camera, fov]);
 
   useFrame(() => {
     const s = state.current;
-    camera.position.set(s.panX, s.panY, s.distance);
-    camera.lookAt(s.panX, s.panY, 0);
+    camera.position.copy(s.position);
+    camera.lookAt(s.target);
     // Keep the projection in sync with the canvas so the framing is exact
     const canvas = gl.domElement;
     const aspect = canvas.clientWidth / canvas.clientHeight;
@@ -93,11 +101,22 @@ function CropCamera({ state }: { state: React.MutableRefObject<CropCameraState> 
       const s = state.current;
       if (!s.dragging) return;
       // Convert CSS pixels to world units at the camera's current distance
+      const distance = s.position.distanceTo(s.target);
       const fovRad = ((camera as THREE.PerspectiveCamera).fov * Math.PI) / 180;
       const pxToWorld =
-        (2 * Math.tan(fovRad / 2) * s.distance) / canvas.clientHeight;
-      s.panX -= (e.clientX - s.lastX) * pxToWorld;
-      s.panY += (e.clientY - s.lastY) * pxToWorld;
+        (2 * Math.tan(fovRad / 2) * distance) / canvas.clientHeight;
+      // Pan across the camera's own screen plane (its right and up basis
+      // vectors), so the motion stays natural at any adopted angle
+      const right = new THREE.Vector3().setFromMatrixColumn(
+        camera.matrixWorld,
+        0,
+      );
+      const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+      const move = new THREE.Vector3()
+        .addScaledVector(right, -(e.clientX - s.lastX) * pxToWorld)
+        .addScaledVector(up, (e.clientY - s.lastY) * pxToWorld);
+      s.position.add(move);
+      s.target.add(move);
       s.lastX = e.clientX;
       s.lastY = e.clientY;
     };
@@ -111,11 +130,12 @@ function CropCamera({ state }: { state: React.MutableRefObject<CropCameraState> 
       e.preventDefault();
       const s = state.current;
       const factor = Math.exp(e.deltaY * 0.0015);
-      s.distance = THREE.MathUtils.clamp(
-        s.distance * factor,
-        MIN_DISTANCE,
-        MAX_DISTANCE,
-      );
+      // Dolly along the view direction, clamped to the distance bounds
+      const dir = new THREE.Vector3().subVectors(s.position, s.target);
+      const dist = dir.length();
+      const clamped = THREE.MathUtils.clamp(dist * factor, MIN_DISTANCE, MAX_DISTANCE);
+      dir.multiplyScalar(clamped / dist);
+      s.position.copy(s.target).add(dir);
     };
 
     canvas.addEventListener("pointerdown", onPointerDown);
@@ -202,14 +222,27 @@ export function CropModal({ open, onClose, fileName }: CropModalProps) {
 
   const modelGroupRef = useRef<THREE.Group | null>(null);
   const cameraState = useRef<CropCameraState>({
-    panX: 0,
-    panY: 0,
-    distance: 150,
+    position: new THREE.Vector3(0, 0, 150),
+    target: new THREE.Vector3(0, 0, 0),
     dragging: false,
     lastX: 0,
     lastY: 0,
   });
   const exportFnRef = useRef<((width: number, height: number) => string | null) | null>(null);
+
+  // Adopt the main editor's camera pose when the modal opens: same spherical
+  // mapping as the viewport's CameraController (target X/Y at depth 0)
+  useEffect(() => {
+    if (!open) return;
+    const s = useEditorStore.getState();
+    const sinPolar = Math.sin(s.cameraPolar);
+    cameraState.current.position.set(
+      s.cameraTargetX + s.cameraDistance * sinPolar * Math.sin(s.cameraAzimuth),
+      s.cameraTargetY + s.cameraDistance * Math.cos(s.cameraPolar),
+      s.cameraDistance * sinPolar * Math.cos(s.cameraAzimuth),
+    );
+    cameraState.current.target.set(s.cameraTargetX, s.cameraTargetY, 0);
+  }, [open]);
 
   const registerExport = useMemo(
     () => (fn: (width: number, height: number) => string | null) => {
