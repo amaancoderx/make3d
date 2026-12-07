@@ -3,6 +3,12 @@
 import { useMemo, useState } from "react";
 import { Code2, Copy, Check, ChevronDown } from "lucide-react";
 import { useEditorStore } from "@/lib/store";
+import { pcssShadowGLSL } from "@/lib/shadow-pcss";
+import { shadowSoftnessToSize } from "@/components/previews/model-preview";
+
+// Must match model-preview.tsx
+const PCSS_SHADOW_SAMPLES = 17;
+import { LIGHT_DIFFUSION_EXPORT } from "@/lib/light-diffusion";
 import { toast } from "sonner";
 
 function AnimatedSection({ isOpen, children }: { isOpen: boolean; children: React.ReactNode }) {
@@ -32,8 +38,15 @@ interface CodeOpts {
   autoRotateSpeed: number;
   useBloom: boolean;
   bloomIntensity: number;
-  // New
-  lightAngle: number;
+  // Light
+  lightColor: string;
+  lightIntensity: number;
+  lightDistance: number;
+  lightOffsetX: number;
+  lightOffsetY: number;
+  lightRenderShadows: boolean;
+  lightDiffusion: number;
+  lightShadowSoftness: number;
   effectType: "none" | "ascii";
   asciiSize: number;
   asciiBrightness: number;
@@ -113,7 +126,8 @@ const sharedMaterial = new THREE.MeshPhysicalMaterial({
   ior: 1.5,
   envMapIntensity: ${o.envMapIntensity.toFixed(1)},
   side: THREE.DoubleSide,
-});`
+});
+applyLightDiffusion(sharedMaterial);`
     : `// Base material properties (color comes from each SVG path)
 const matProps = {
   roughness: ${o.roughness.toFixed(2)},
@@ -129,16 +143,23 @@ const matProps = {
     ? `svgData.paths.forEach((path) => {
   SVGLoader.createShapes(path).forEach((shape) => {
     const geo = new THREE.ExtrudeGeometry(shape, extrudeSettings);
-    group.add(new THREE.Mesh(geo, sharedMaterial));
+    const mesh = new THREE.Mesh(geo, sharedMaterial);
+    mesh.castShadow = true;
+    mesh.receiveShadow = ${o.lightRenderShadows};
+    group.add(mesh);
   });
 });`
     : `svgData.paths.forEach((path) => {
   const fill = path.userData?.style?.fill;
   const color = fill && fill !== 'none' ? fill : '#888888';
   const mat = new THREE.MeshPhysicalMaterial({ ...matProps, color: new THREE.Color(color) });
+  applyLightDiffusion(mat);
   SVGLoader.createShapes(path).forEach((shape) => {
     const geo = new THREE.ExtrudeGeometry(shape, extrudeSettings);
-    group.add(new THREE.Mesh(geo, mat));
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = ${o.lightRenderShadows};
+    group.add(mesh);
   });
 });`;
 
@@ -349,6 +370,17 @@ renderer.setPixelRatio(window.devicePixelRatio);
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = ${o.exposure.toFixed(2)};
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// PCSS soft shadows — the same patch as the editor preview
+// (lib/shadow-pcss.ts): penumbra grows with receiver-blocker distance,
+// for both planar (getShadow) and point (getPointShadow) lights.
+// size = 2 + softness*58, same mapping as ShadowSoftnessController
+const pcssShadowGLSL = ${JSON.stringify(pcssShadowGLSL(shadowSoftnessToSize(o.lightShadowSoftness), PCSS_SHADOW_SAMPLES))};
+THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment
+  .replace('#ifdef USE_SHADOWMAP', '#ifdef USE_SHADOWMAP\\n' + pcssShadowGLSL)
+  .replace('#if defined( SHADOWMAP_TYPE_PCF )', '\\nreturn PCSS(shadowMap, shadowCoord);\\n#if defined( SHADOWMAP_TYPE_PCF )')
+  .replace('#if defined( SHADOWMAP_TYPE_PCF ) || defined( SHADOWMAP_TYPE_PCF_SOFT ) || defined( SHADOWMAP_TYPE_VSM )\\n\\t\\t\\t\\tvec2 offset = vec2( - 1, 1 ) * shadowRadius * texelSize.y;', '#if 1\\n\\t\\t\\t\\tshadow = PCSSPointShadow( shadowMap, bd3D, dp, texelSize.y );\\n\\t\\t#elif 0\\n\\t\\t\\t\\tvec2 offset = vec2( - 1, 1 ) * shadowRadius * texelSize.y;');
 document.body.appendChild(renderer.domElement);
 
 // ─── Scene & Camera ───────────────────────────────────
@@ -372,28 +404,36 @@ controls.dampingFactor = 0.05;
 ${autoRotateCode}
 
 // ─── Lighting ─────────────────────────────────────────
-scene.add(new THREE.AmbientLight(0xffffff, 0.4));
-
-// Main directional light — position derived from lighting-bar angle
-const mainLight = new THREE.DirectionalLight(0xffffff, 2.0);
-const lightAngle = ${o.lightAngle.toFixed(4)};
-const lightRadius = 50;
-mainLight.position.set(
-  Math.sin(lightAngle) * lightRadius,
-  Math.cos(lightAngle) * lightRadius * 0.5 + 10,
-  Math.cos(lightAngle) * lightRadius
+// Single point light on a sphere around the model's centre;
+// offsets are radial angles in degrees
+const light = new THREE.PointLight('${o.lightColor}', ${o.lightIntensity.toFixed(2)});
+light.decay = 0;
+const lightDistance = ${o.lightDistance.toFixed(1)};
+const lightAx = ${o.lightOffsetX.toFixed(1)} * Math.PI / 180;
+const lightAy = ${o.lightOffsetY.toFixed(1)} * Math.PI / 180;
+light.position.set(
+  Math.sin(lightAx) * Math.cos(lightAy) * lightDistance,
+  Math.sin(lightAy) * lightDistance,
+  Math.cos(lightAx) * Math.cos(lightAy) * lightDistance
 );
-mainLight.lookAt(0, 0, 0);
-scene.add(mainLight);
+light.castShadow = true;
+light.shadow.mapSize.set(2048, 2048);
+light.shadow.camera.near = 0.5;
+light.shadow.camera.far = 1000;
+// Shadow softness comes from the PCSS patch above; the bias has to be
+// large enough (model is ~100 units wide) to keep front faces from
+// shadowing themselves
+light.shadow.bias = -0.0005;
+light.shadow.normalBias = 1.5;
+scene.add(light);
 
-// Fill light
-const fillLight = new THREE.DirectionalLight(0xd4edff, 0.5);
-fillLight.position.set(-10, -10, -5);
-scene.add(fillLight);
+// Faint fill so shadowed areas and unlit faces stay readable
+scene.add(new THREE.AmbientLight(0xffffff, 0.35));
 
 ${gridBlock}
 
 // ─── Material ─────────────────────────────────────────
+${LIGHT_DIFFUSION_EXPORT.replace("LIGHT_DIFFUSION_VALUE", o.lightDiffusion.toFixed(2))}
 ${materialBlock}
 
 // ─── Extrude Settings ─────────────────────────────────
@@ -483,7 +523,14 @@ export function CodeExport({
   const bloomIntensity = useEditorStore((s) => s.bloomIntensity);
 
   // New state
-  const lightAngle = useEditorStore((s) => s.lightAngle);
+  const lightColor = useEditorStore((s) => s.lightColor);
+  const lightIntensity = useEditorStore((s) => s.lightIntensity);
+  const lightDistance = useEditorStore((s) => s.lightDistance);
+  const lightOffsetX = useEditorStore((s) => s.lightOffsetX);
+  const lightOffsetY = useEditorStore((s) => s.lightOffsetY);
+  const lightRenderShadows = useEditorStore((s) => s.lightRenderShadows);
+  const lightDiffusion = useEditorStore((s) => s.lightDiffusion);
+  const lightShadowSoftness = useEditorStore((s) => s.lightShadowSoftness);
   const effectType = useEditorStore((s) => s.effectType);
   const asciiSize = useEditorStore((s) => s.asciiSize);
   const asciiBrightness = useEditorStore((s) => s.asciiBrightness);
@@ -515,7 +562,8 @@ export function CodeExport({
       roughness, metalness, clearcoat, transmission, envMapIntensity,
       useCustomColor, customColor, backgroundColor,
       autoRotate, autoRotateSpeed, useBloom, bloomIntensity,
-      lightAngle, effectType, asciiSize, asciiBrightness, asciiSpacing, asciiShape, asciiColorMode,
+      lightColor, lightIntensity, lightDistance, lightOffsetX, lightOffsetY, lightRenderShadows, lightDiffusion, lightShadowSoftness,
+      effectType, asciiSize, asciiBrightness, asciiSpacing, asciiShape, asciiColorMode,
       ppBloomEnabled, ppBloomStrength, ppChromaticEnabled, ppChromaticOffset, ppFilmEnabled, ppFilmIntensity,
       exposure, contrast, saturation,
       cameraFov, sceneGridEnabled,
@@ -527,7 +575,8 @@ export function CodeExport({
     roughness, metalness, clearcoat, transmission, envMapIntensity,
     useCustomColor, customColor, backgroundColor,
     autoRotate, autoRotateSpeed, useBloom, bloomIntensity,
-    lightAngle, effectType, asciiSize, asciiBrightness, asciiSpacing, asciiShape, asciiColorMode,
+    lightColor, lightIntensity, lightDistance, lightOffsetX, lightOffsetY, lightRenderShadows, lightDiffusion, lightShadowSoftness,
+    effectType, asciiSize, asciiBrightness, asciiSpacing, asciiShape, asciiColorMode,
     ppBloomEnabled, ppBloomStrength, ppChromaticEnabled, ppChromaticOffset, ppFilmEnabled, ppFilmIntensity,
     exposure, contrast, saturation,
     cameraFov, sceneGridEnabled,

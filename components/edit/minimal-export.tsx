@@ -8,6 +8,7 @@ import { handleExport, handleExportWithTextures } from "@/lib/exporters";
 import { recordWithStoreProgress } from "@/lib/video-recorder";
 import { toast } from "sonner";
 import { VideoResultModal } from "@/components/modals/video-result-modal";
+import { CropModal } from "@/components/modals/crop-modal";
 
 interface MinimalExportProps {
   fileName: string;
@@ -42,6 +43,7 @@ function GlassButton({
 
 export function MinimalExport({ fileName, modelGroupRef, canvasRef, activeSection, onSectionChange }: MinimalExportProps) {
   const [videoDuration, setVideoDuration] = useState(10);
+  const [cropModalOpen, setCropModalOpen] = useState(false);
   const isAutoRotateOpen = activeSection === "autorotate";
   const isExportOpen = activeSection === "export";
 
@@ -159,7 +161,10 @@ export function MinimalExport({ fileName, modelGroupRef, canvasRef, activeSectio
           {/* IMAGE */}
           <div className="mb-4">
             <span className="mb-2 block text-[11px] tracking-[0.12em] text-white/35">IMAGE</span>
-            <GlassButton onClick={handlePngExport} className="w-full">PNG - Transparent Background</GlassButton>
+            <div className="grid grid-cols-2 gap-1.5">
+              <GlassButton onClick={handlePngExport}>PNG</GlassButton>
+              <GlassButton onClick={() => setCropModalOpen(true)}>CROP</GlassButton>
+            </div>
           </div>
 
           {/* 3D */}
@@ -225,6 +230,8 @@ export function MinimalExport({ fileName, modelGroupRef, canvasRef, activeSectio
           </div>
         </div>
       </AnimatedSection>
+
+      <CropModal open={cropModalOpen} onClose={() => setCropModalOpen(false)} fileName={fileName} />
 
       <VideoResultModal />
     </>

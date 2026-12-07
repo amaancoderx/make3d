@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import { useEditorStore } from "@/lib/store";
 import { MATERIAL_PRESETS, ENVIRONMENT_PRESETS } from "@/lib/constants";
 import { ChevronDown } from "lucide-react";
@@ -18,12 +19,14 @@ export function MinimalControls({ activeSection, onSectionChange }: MinimalContr
     <div className="text-[12px] uppercase tracking-wide">
       <GeometrySection isOpen={activeSection === "geometry"} onToggle={() => toggleSection("geometry")} />
       <MaterialSection isOpen={activeSection === "material"} onToggle={() => toggleSection("material")} />
+      <LightSection isOpen={activeSection === "light"} onToggle={() => toggleSection("light")} />
       <EnvironmentSection isOpen={activeSection === "environment"} onToggle={() => toggleSection("environment")} />
       <EffectsSection isOpen={activeSection === "effects"} onToggle={() => toggleSection("effects")} />
       <PostProcessingSection isOpen={activeSection === "postprocessing"} onToggle={() => toggleSection("postprocessing")} />
       <AdjustmentsSection isOpen={activeSection === "adjustments"} onToggle={() => toggleSection("adjustments")} />
       <CameraSection isOpen={activeSection === "camera"} onToggle={() => toggleSection("camera")} />
       <SceneSection isOpen={activeSection === "scene"} onToggle={() => toggleSection("scene")} />
+      <PlateSection isOpen={activeSection === "plate"} onToggle={() => toggleSection("plate")} />
       <RotationSection isOpen={activeSection === "rotation"} onToggle={() => toggleSection("rotation")} />
       <PositionSection isOpen={activeSection === "position"} onToggle={() => toggleSection("position")} />
       <DisplaySection isOpen={activeSection === "display"} onToggle={() => toggleSection("display")} />
@@ -56,12 +59,35 @@ function AnimatedSection({ isOpen, children }: { isOpen: boolean; children: Reac
 }
 
 function SliderRow({
-  label, value, onChange, min = 0, max = 100, step = 1,
+  label, value, onChange, min = 0, max = 100, step = 1, editable = false,
 }: {
   label: string; value: number; onChange: (v: number) => void;
   min?: number; max?: number; step?: number;
+  // Double-click the value to type an exact number; blur or Enter applies it
+  editable?: boolean;
 }) {
   const decimals = step < 0.01 ? 3 : step < 0.1 ? 2 : step < 1 ? 1 : 0;
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (editing) inputRef.current?.select();
+  }, [editing]);
+
+  const startEditing = () => {
+    setDraft(value.toFixed(decimals));
+    setEditing(true);
+  };
+
+  const commit = () => {
+    const parsed = parseFloat(draft.replace(",", "."));
+    if (!Number.isNaN(parsed)) {
+      onChange(Math.min(max, Math.max(min, parsed)));
+    }
+    setEditing(false);
+  };
+
   return (
     <div className="flex items-center justify-between py-2.5">
       <span className="text-[12px] tracking-[0.06em] text-white/50">{label}</span>
@@ -85,9 +111,30 @@ function SliderRow({
             [&::-moz-range-thumb]:border-0
             [&::-moz-range-thumb]:bg-white"
         />
-        <span className="w-10 text-right text-[12px] tabular-nums text-white/65">
-          {value.toFixed(decimals)}
-        </span>
+        {editing ? (
+          <input
+            ref={inputRef}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") commit();
+              if (e.key === "Escape") setEditing(false);
+            }}
+            inputMode="decimal"
+            className="w-10 rounded-sm border border-white/[0.25] bg-white/[0.06] px-1 text-right
+              text-[12px] tabular-nums text-white outline-none"
+          />
+        ) : (
+          <span
+            onDoubleClick={editable ? startEditing : undefined}
+            className={`w-10 text-right text-[12px] tabular-nums text-white/65 ${
+              editable ? "cursor-text" : ""
+            }`}
+          >
+            {value.toFixed(decimals)}
+          </span>
+        )}
       </div>
     </div>
   );
@@ -238,6 +285,56 @@ function MaterialSection({ isOpen, onToggle }: { isOpen: boolean; onToggle: () =
               />
             </div>
           </AnimatedSection>
+        </div>
+      </AnimatedSection>
+    </div>
+  );
+}
+
+function LightSection({ isOpen, onToggle }: { isOpen: boolean; onToggle: () => void }) {
+  const color = useEditorStore((s) => s.lightColor);
+  const setColor = useEditorStore((s) => s.setLightColor);
+  const intensity = useEditorStore((s) => s.lightIntensity);
+  const setIntensity = useEditorStore((s) => s.setLightIntensity);
+  const distance = useEditorStore((s) => s.lightDistance);
+  const setDistance = useEditorStore((s) => s.setLightDistance);
+  const offsetX = useEditorStore((s) => s.lightOffsetX);
+  const setOffsetX = useEditorStore((s) => s.setLightOffsetX);
+  const offsetY = useEditorStore((s) => s.lightOffsetY);
+  const setOffsetY = useEditorStore((s) => s.setLightOffsetY);
+  const renderShadows = useEditorStore((s) => s.lightRenderShadows);
+  const setRenderShadows = useEditorStore((s) => s.setLightRenderShadows);
+  const diffusion = useEditorStore((s) => s.lightDiffusion);
+  const setDiffusion = useEditorStore((s) => s.setLightDiffusion);
+  const shadowSoftness = useEditorStore((s) => s.lightShadowSoftness);
+  const setShadowSoftness = useEditorStore((s) => s.setLightShadowSoftness);
+
+  return (
+    <div>
+      <SectionHeader title="LIGHT" isOpen={isOpen} onToggle={onToggle} />
+      <AnimatedSection isOpen={isOpen}>
+        <div className="px-4 py-1 pb-3" style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+          <div className="flex items-center justify-between py-2.5">
+            <span className="text-[12px] tracking-[0.06em] text-white/50">COLOR</span>
+            <input
+              type="color"
+              value={color}
+              onChange={(e) => setColor(e.target.value)}
+              className="h-7 w-14 cursor-pointer rounded-sm border border-white/[0.12] bg-transparent"
+            />
+          </div>
+          <SliderRow label="INTENSITY" value={intensity} onChange={setIntensity} min={0} max={10} step={0.1} />
+          <SliderRow label="DISTANCE" value={distance} onChange={setDistance} min={10} max={200} step={1} />
+          <Divider />
+          <SliderRow label="X OFFSET" value={offsetX} onChange={setOffsetX} min={-180} max={180} step={1} />
+          <SliderRow label="Y OFFSET" value={offsetY} onChange={setOffsetY} min={-90} max={90} step={1} />
+          <Divider />
+          <SliderRow label="DIFFUSION" value={diffusion} onChange={setDiffusion} min={0} max={1} step={0.01} />
+          {/* Re-patches the shadow shader (full re-render) — debounced in
+              ShadowSoftnessController, not here, so dragging stays smooth */}
+          <SliderRow label="SHADOW SOFTNESS" value={shadowSoftness} onChange={setShadowSoftness} min={0} max={1} step={0.01} />
+          <Divider />
+          <ToggleRow label="RENDER SHADOWS" value={renderShadows} onChange={setRenderShadows} />
         </div>
       </AnimatedSection>
     </div>
@@ -431,12 +528,31 @@ function CameraSection({ isOpen, onToggle }: { isOpen: boolean; onToggle: () => 
   const cameraFov = useEditorStore((s) => s.cameraFov);
   const setCameraFov = useEditorStore((s) => s.setCameraFov);
   const triggerCameraReset = useEditorStore((s) => s.triggerCameraReset);
+  const cameraTargetX = useEditorStore((s) => s.cameraTargetX);
+  const cameraTargetY = useEditorStore((s) => s.cameraTargetY);
+  const cameraDistance = useEditorStore((s) => s.cameraDistance);
+  const cameraAzimuth = useEditorStore((s) => s.cameraAzimuth);
+  const cameraPolar = useEditorStore((s) => s.cameraPolar);
+  const setCameraTargetX = useEditorStore((s) => s.setCameraTargetX);
+  const setCameraTargetY = useEditorStore((s) => s.setCameraTargetY);
+  const setCameraDistance = useEditorStore((s) => s.setCameraDistance);
+  const setCameraAzimuth = useEditorStore((s) => s.setCameraAzimuth);
+  const setCameraPolar = useEditorStore((s) => s.setCameraPolar);
+
+  const DEG = 180 / Math.PI;
 
   return (
     <div>
       <SectionHeader title="CAMERA" isOpen={isOpen} onToggle={onToggle} />
       <AnimatedSection isOpen={isOpen}>
         <div className="px-4 py-1 pb-3" style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+          <SliderRow label="TARGET X" value={cameraTargetX} onChange={setCameraTargetX} min={-200} max={200} step={1} />
+          <SliderRow label="TARGET Y" value={cameraTargetY} onChange={setCameraTargetY} min={-200} max={200} step={1} />
+          <SliderRow label="DISTANCE" value={cameraDistance} onChange={setCameraDistance} min={10} max={500} step={1} />
+          <Divider />
+          <SliderRow label="AZIMUTH" value={cameraAzimuth * DEG} onChange={(v) => setCameraAzimuth(v / DEG)} min={-180} max={180} step={1} editable />
+          <SliderRow label="POLAR" value={cameraPolar * DEG} onChange={(v) => setCameraPolar(v / DEG)} min={0} max={180} step={1} editable />
+          <Divider />
           <SliderRow label="FOV" value={cameraFov} onChange={setCameraFov} min={20} max={120} step={1} />
           <div className="pt-2">
             <ActionButton label="RESET CAMERA" onClick={triggerCameraReset} />
@@ -479,6 +595,72 @@ function SceneSection({ isOpen, onToggle }: { isOpen: boolean; onToggle: () => v
   );
 }
 
+function PlateSection({ isOpen, onToggle }: { isOpen: boolean; onToggle: () => void }) {
+  const plateEnabled = useEditorStore((s) => s.plateEnabled);
+  const setPlateEnabled = useEditorStore((s) => s.setPlateEnabled);
+  const plateDistance = useEditorStore((s) => s.plateDistance);
+  const setPlateDistance = useEditorStore((s) => s.setPlateDistance);
+  const materialPreset = useEditorStore((s) => s.plateMaterialPreset);
+  const setMaterialPreset = useEditorStore((s) => s.setPlateMaterialPreset);
+  const roughness = useEditorStore((s) => s.plateRoughness);
+  const setRoughness = useEditorStore((s) => s.setPlateRoughness);
+  const metalness = useEditorStore((s) => s.plateMetalness);
+  const setMetalness = useEditorStore((s) => s.setPlateMetalness);
+  const clearcoat = useEditorStore((s) => s.plateClearcoat);
+  const setClearcoat = useEditorStore((s) => s.setPlateClearcoat);
+  const useCustomColor = useEditorStore((s) => s.plateUseCustomColor);
+  const setUseCustomColor = useEditorStore((s) => s.setPlateUseCustomColor);
+  const customColor = useEditorStore((s) => s.plateCustomColor);
+  const setCustomColor = useEditorStore((s) => s.setPlateCustomColor);
+
+  const presetOptions = MATERIAL_PRESETS.map((p) => ({ value: p.name, label: p.label.toUpperCase() }));
+
+  const handlePresetChange = (name: string) => {
+    setMaterialPreset(name);
+    const preset = MATERIAL_PRESETS.find((p) => p.name === name);
+    if (preset && name !== "custom") {
+      setRoughness(preset.roughness);
+      setMetalness(preset.metalness);
+      setClearcoat(preset.clearcoat);
+    }
+  };
+
+  return (
+    <div>
+      <SectionHeader title="PLATE" isOpen={isOpen} onToggle={onToggle} />
+      <AnimatedSection isOpen={isOpen}>
+        <div className="px-4 py-1 pb-3" style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+          <ToggleRow label="ENABLED" value={plateEnabled} onChange={setPlateEnabled} />
+          <AnimatedSection isOpen={plateEnabled}>
+            <div className="pt-1">
+              <SliderRow label="DISTANCE" value={plateDistance} onChange={setPlateDistance} min={0} max={100} step={1} />
+              <Divider />
+              <SelectRow label="MATERIAL PRESET" value={materialPreset} options={presetOptions} onChange={handlePresetChange} />
+              <Divider />
+              <SliderRow label="ROUGHNESS" value={roughness} onChange={setRoughness} min={0} max={1} step={0.01} />
+              <SliderRow label="METALNESS" value={metalness} onChange={setMetalness} min={0} max={1} step={0.01} />
+              <SliderRow label="CLEARCOAT" value={clearcoat} onChange={setClearcoat} min={0} max={1} step={0.01} />
+              <Divider />
+              <ToggleRow label="CUSTOM COLOR" value={useCustomColor} onChange={setUseCustomColor} />
+              <AnimatedSection isOpen={useCustomColor}>
+                <div className="flex items-center justify-between py-2.5">
+                  <span className="text-[12px] tracking-[0.06em] text-white/50">COLOR</span>
+                  <input
+                    type="color"
+                    value={customColor}
+                    onChange={(e) => setCustomColor(e.target.value)}
+                    className="h-7 w-14 cursor-pointer rounded-sm border border-white/[0.12] bg-transparent"
+                  />
+                </div>
+              </AnimatedSection>
+            </div>
+          </AnimatedSection>
+        </div>
+      </AnimatedSection>
+    </div>
+  );
+}
+
 function RotationSection({ isOpen, onToggle }: { isOpen: boolean; onToggle: () => void }) {
   const rotationSpeedX = useEditorStore((s) => s.rotationSpeedX);
   const setRotationSpeedX = useEditorStore((s) => s.setRotationSpeedX);
@@ -486,12 +668,23 @@ function RotationSection({ isOpen, onToggle }: { isOpen: boolean; onToggle: () =
   const setRotationSpeedY = useEditorStore((s) => s.setRotationSpeedY);
   const rotationSpeedZ = useEditorStore((s) => s.rotationSpeedZ);
   const setRotationSpeedZ = useEditorStore((s) => s.setRotationSpeedZ);
+  const modelRotationX = useEditorStore((s) => s.modelRotationX);
+  const modelRotationY = useEditorStore((s) => s.modelRotationY);
+  const modelRotationZ = useEditorStore((s) => s.modelRotationZ);
+  const setModelRotationX = useEditorStore((s) => s.setModelRotationX);
+  const setModelRotationY = useEditorStore((s) => s.setModelRotationY);
+  const setModelRotationZ = useEditorStore((s) => s.setModelRotationZ);
+  const DEG = 180 / Math.PI;
 
   return (
     <div>
       <SectionHeader title="ROTATION" isOpen={isOpen} onToggle={onToggle} />
       <AnimatedSection isOpen={isOpen}>
         <div className="px-4 py-1 pb-3" style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+          <SliderRow label="X ANGLE" value={modelRotationX * DEG} onChange={(v) => setModelRotationX(v / DEG)} min={-180} max={180} step={1} />
+          <SliderRow label="Y ANGLE" value={modelRotationY * DEG} onChange={(v) => setModelRotationY(v / DEG)} min={-180} max={180} step={1} />
+          <SliderRow label="Z ANGLE" value={modelRotationZ * DEG} onChange={(v) => setModelRotationZ(v / DEG)} min={-180} max={180} step={1} />
+          <Divider />
           <SliderRow label="X SPEED" value={rotationSpeedX} onChange={setRotationSpeedX} min={-2} max={2} step={0.05} />
           <SliderRow label="Y SPEED" value={rotationSpeedY} onChange={setRotationSpeedY} min={-2} max={2} step={0.05} />
           <SliderRow label="Z SPEED" value={rotationSpeedZ} onChange={setRotationSpeedZ} min={-2} max={2} step={0.05} />

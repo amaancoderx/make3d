@@ -1,6 +1,10 @@
 import { create } from "zustand";
 import { MATERIAL_PRESETS, LIGHT_MODE_COLOR } from "@/lib/constants";
 
+// Below π (which would light a white facing surface to full albedo on its
+// own, since decay is 0) because the environment lighting adds on top
+export const DEFAULT_LIGHT_INTENSITY = 2.5;
+
 const initialPreset =
   MATERIAL_PRESETS.find((p) => p.name === "matte_metal") || MATERIAL_PRESETS[0];
 
@@ -12,7 +16,9 @@ interface EditorState {
   svgProcessingError: string | null;
   depth: number;
   isHollowSvg: boolean;
+  modelRotationX: number;
   modelRotationY: number;
+  modelRotationZ: number;
 
   // Bevel Options
   bevelEnabled: boolean;
@@ -75,8 +81,17 @@ interface EditorState {
 
   // --- NEW STATE ---
 
-  // Lighting bar
-  lightAngle: number;
+  // Light — the scene's single light source
+  lightColor: string;
+  lightIntensity: number;
+  lightDistance: number;
+  lightOffsetX: number;
+  lightOffsetY: number;
+  lightRenderShadows: boolean;
+  lightDiffusion: number;
+  // 0–1: PCSS penumbra size (0 = sharp contact shadow, 1 = very soft).
+  // Changing it re-patches the shadow shader, so the UI debounces it
+  lightShadowSoftness: number;
 
   // Effects
   effectType: "none" | "ascii";
@@ -102,9 +117,27 @@ interface EditorState {
   // Camera
   cameraFov: number;
   cameraResetKey: number;
+  // Look-at point relative to the model centre. The camera position is
+  // spherical around that point: distance plus azimuth/polar angles (radians)
+  cameraTargetX: number;
+  cameraTargetY: number;
+  cameraDistance: number;
+  cameraAzimuth: number;
+  cameraPolar: number;
 
   // Scene
   sceneGridEnabled: boolean;
+
+  // Plate
+  plateEnabled: boolean;
+  plateDistance: number;
+  plateMaterialPreset: string;
+  plateRoughness: number;
+  plateMetalness: number;
+  plateClearcoat: number;
+  plateEnvMapIntensity: number;
+  plateUseCustomColor: boolean;
+  plateCustomColor: string;
 
   // Rotation per-axis
   rotationSpeedX: number;
@@ -124,6 +157,8 @@ interface EditorState {
   setDepth: (depth: number) => void;
   setIsHollowSvg: (hollow: boolean) => void;
   setModelRotationY: (rotation: number) => void;
+  setModelRotationX: (rotation: number) => void;
+  setModelRotationZ: (rotation: number) => void;
 
   setBevelEnabled: (enabled: boolean) => void;
   setBevelThickness: (thickness: number) => void;
@@ -180,8 +215,15 @@ interface EditorState {
   ) => void;
   clearCompletedVideo: () => void;
 
-  // New actions
-  setLightAngle: (angle: number) => void;
+  // Light actions
+  setLightColor: (v: string) => void;
+  setLightIntensity: (v: number) => void;
+  setLightDistance: (v: number) => void;
+  setLightOffsetX: (v: number) => void;
+  setLightOffsetY: (v: number) => void;
+  setLightRenderShadows: (v: boolean) => void;
+  setLightDiffusion: (v: number) => void;
+  setLightShadowSoftness: (v: number) => void;
 
   setEffectType: (type: "none" | "ascii") => void;
   setAsciiSize: (v: number) => void;
@@ -203,8 +245,23 @@ interface EditorState {
 
   setCameraFov: (v: number) => void;
   triggerCameraReset: () => void;
+  setCameraTargetX: (v: number) => void;
+  setCameraTargetY: (v: number) => void;
+  setCameraDistance: (v: number) => void;
+  setCameraAzimuth: (v: number) => void;
+  setCameraPolar: (v: number) => void;
 
   setSceneGridEnabled: (v: boolean) => void;
+
+  setPlateEnabled: (v: boolean) => void;
+  setPlateDistance: (v: number) => void;
+  setPlateMaterialPreset: (v: string) => void;
+  setPlateRoughness: (v: number) => void;
+  setPlateMetalness: (v: number) => void;
+  setPlateClearcoat: (v: number) => void;
+  setPlateEnvMapIntensity: (v: number) => void;
+  setPlateUseCustomColor: (v: boolean) => void;
+  setPlateCustomColor: (v: string) => void;
 
   setRotationSpeedX: (v: number) => void;
   setRotationSpeedY: (v: number) => void;
@@ -228,7 +285,9 @@ export const useEditorStore = create<EditorState>((set) => ({
   svgProcessingError: null,
   depth: 1,
   isHollowSvg: false,
+  modelRotationX: 0,
   modelRotationY: 0,
+  modelRotationZ: 0,
 
   bevelEnabled: false,
   bevelThickness: 0.0,
@@ -281,7 +340,14 @@ export const useEditorStore = create<EditorState>((set) => ({
   completedVideoFileName: null,
 
   // New initial state
-  lightAngle: Math.PI / 4,
+  lightColor: "#ffffff",
+  lightIntensity: DEFAULT_LIGHT_INTENSITY,
+  lightDistance: 50,
+  lightOffsetX: 0,
+  lightOffsetY: 0,
+  lightRenderShadows: true,
+  lightDiffusion: 0,
+  lightShadowSoftness: 0.5,
 
   effectType: "none",
   asciiSize: 15,
@@ -303,8 +369,23 @@ export const useEditorStore = create<EditorState>((set) => ({
 
   cameraFov: 50,
   cameraResetKey: 0,
+  cameraTargetX: 0,
+  cameraTargetY: 0,
+  cameraDistance: 150,
+  cameraAzimuth: 0,
+  cameraPolar: Math.PI / 2,
 
   sceneGridEnabled: false,
+
+  plateEnabled: false,
+  plateDistance: 0,
+  plateMaterialPreset: "matte_metal",
+  plateRoughness: initialPreset.roughness,
+  plateMetalness: initialPreset.metalness,
+  plateClearcoat: initialPreset.clearcoat,
+  plateEnvMapIntensity: initialPreset.envMapIntensity,
+  plateUseCustomColor: false,
+  plateCustomColor: "#ffffff",
 
   rotationSpeedX: 0,
   rotationSpeedY: 0,
@@ -322,6 +403,8 @@ export const useEditorStore = create<EditorState>((set) => ({
   setDepth: (depth) => set({ depth }),
   setIsHollowSvg: (hollow) => set({ isHollowSvg: hollow }),
   setModelRotationY: (rotation) => set({ modelRotationY: rotation }),
+  setModelRotationX: (rotation) => set({ modelRotationX: rotation }),
+  setModelRotationZ: (rotation) => set({ modelRotationZ: rotation }),
 
   setBevelEnabled: (enabled) => set({ bevelEnabled: enabled }),
   setBevelThickness: (thickness) => set({ bevelThickness: thickness }),
@@ -392,8 +475,15 @@ export const useEditorStore = create<EditorState>((set) => ({
       completedVideoFileName: null,
     }),
 
-  // New actions
-  setLightAngle: (angle) => set({ lightAngle: angle }),
+  // Light actions
+  setLightColor: (v) => set({ lightColor: v }),
+  setLightIntensity: (v) => set({ lightIntensity: v }),
+  setLightDistance: (v) => set({ lightDistance: v }),
+  setLightOffsetX: (v) => set({ lightOffsetX: v }),
+  setLightOffsetY: (v) => set({ lightOffsetY: v }),
+  setLightRenderShadows: (v) => set({ lightRenderShadows: v }),
+  setLightDiffusion: (v) => set({ lightDiffusion: v }),
+  setLightShadowSoftness: (v) => set({ lightShadowSoftness: v }),
 
   setEffectType: (type) => set({ effectType: type }),
   setAsciiSize: (v) => set({ asciiSize: v }),
@@ -415,8 +505,23 @@ export const useEditorStore = create<EditorState>((set) => ({
 
   setCameraFov: (v) => set({ cameraFov: v }),
   triggerCameraReset: () => set((s) => ({ cameraResetKey: s.cameraResetKey + 1 })),
+  setCameraTargetX: (v) => set({ cameraTargetX: v }),
+  setCameraTargetY: (v) => set({ cameraTargetY: v }),
+  setCameraDistance: (v) => set({ cameraDistance: v }),
+  setCameraAzimuth: (v) => set({ cameraAzimuth: v }),
+  setCameraPolar: (v) => set({ cameraPolar: v }),
 
   setSceneGridEnabled: (v) => set({ sceneGridEnabled: v }),
+
+  setPlateEnabled: (v) => set({ plateEnabled: v }),
+  setPlateDistance: (v) => set({ plateDistance: v }),
+  setPlateMaterialPreset: (v) => set({ plateMaterialPreset: v }),
+  setPlateRoughness: (v) => set({ plateRoughness: v }),
+  setPlateMetalness: (v) => set({ plateMetalness: v }),
+  setPlateClearcoat: (v) => set({ plateClearcoat: v }),
+  setPlateEnvMapIntensity: (v) => set({ plateEnvMapIntensity: v }),
+  setPlateUseCustomColor: (v) => set({ plateUseCustomColor: v }),
+  setPlateCustomColor: (v) => set({ plateCustomColor: v }),
 
   setRotationSpeedX: (v) => set({ rotationSpeedX: v }),
   setRotationSpeedY: (v) => set({ rotationSpeedY: v }),
@@ -457,7 +562,9 @@ export const useEditorStore = create<EditorState>((set) => ({
     set(() => ({
       depth: 1,
       isHollowSvg: false,
+      modelRotationX: 0,
       modelRotationY: 0,
+      modelRotationZ: 0,
 
       bevelEnabled: false,
       bevelThickness: 0.0,
@@ -493,7 +600,14 @@ export const useEditorStore = create<EditorState>((set) => ({
       bloomIntensity: 1.0,
       bloomMipmapBlur: true,
 
-      lightAngle: Math.PI / 4,
+      lightColor: "#ffffff",
+      lightIntensity: DEFAULT_LIGHT_INTENSITY,
+      lightDistance: 50,
+      lightOffsetX: 0,
+      lightOffsetY: 0,
+      lightRenderShadows: true,
+  lightDiffusion: 0,
+  lightShadowSoftness: 0.5,
       effectType: "none",
       asciiSize: 15,
       asciiBrightness: 2,
@@ -514,8 +628,23 @@ export const useEditorStore = create<EditorState>((set) => ({
 
       cameraFov: 50,
       cameraResetKey: 0,
+      cameraTargetX: 0,
+      cameraTargetY: 0,
+      cameraDistance: 150,
+      cameraAzimuth: 0,
+      cameraPolar: Math.PI / 2,
 
       sceneGridEnabled: false,
+
+      plateEnabled: false,
+      plateDistance: 0,
+      plateMaterialPreset: "matte_metal",
+      plateRoughness: initialPreset.roughness,
+      plateMetalness: initialPreset.metalness,
+      plateClearcoat: initialPreset.clearcoat,
+      plateEnvMapIntensity: initialPreset.envMapIntensity,
+      plateUseCustomColor: false,
+      plateCustomColor: "#ffffff",
 
       rotationSpeedX: 0,
       rotationSpeedY: 0,
