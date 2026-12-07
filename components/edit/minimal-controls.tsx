@@ -306,6 +306,8 @@ function LightSection({ isOpen, onToggle }: { isOpen: boolean; onToggle: () => v
   const setRenderShadows = useEditorStore((s) => s.setLightRenderShadows);
   const diffusion = useEditorStore((s) => s.lightDiffusion);
   const setDiffusion = useEditorStore((s) => s.setLightDiffusion);
+  const shadowSoftness = useEditorStore((s) => s.lightShadowSoftness);
+  const setShadowSoftness = useEditorStore((s) => s.setLightShadowSoftness);
 
   return (
     <div>
@@ -328,6 +330,9 @@ function LightSection({ isOpen, onToggle }: { isOpen: boolean; onToggle: () => v
           <SliderRow label="Y OFFSET" value={offsetY} onChange={setOffsetY} min={-90} max={90} step={1} />
           <Divider />
           <SliderRow label="DIFFUSION" value={diffusion} onChange={setDiffusion} min={0} max={1} step={0.01} />
+          {/* Re-patches the shadow shader (full re-render) — debounced in
+              ShadowSoftnessController, not here, so dragging stays smooth */}
+          <SliderRow label="SHADOW SOFTNESS" value={shadowSoftness} onChange={setShadowSoftness} min={0} max={1} step={0.01} />
           <Divider />
           <ToggleRow label="RENDER SHADOWS" value={renderShadows} onChange={setRenderShadows} />
         </div>

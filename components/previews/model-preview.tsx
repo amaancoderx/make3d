@@ -14,12 +14,13 @@ import {
 } from "@react-three/postprocessing";
 import { BlendFunction } from "postprocessing";
 import { MODEL_FACE_ROTATION, SVGModel } from "./svg-model";
-import { DEFAULT_LIGHT_INTENSITY, useEditorStore } from "@/lib/store";
+import { useEditorStore } from "@/lib/store";
 import {
   LIGHT_DIFFUSION_SHADER,
   setLightDiffusion,
 } from "@/lib/light-diffusion";
 import { memoryManager } from "@/lib/memory-manager";
+import { patchShadowChunk, resetShadowMaterials } from "@/lib/shadow-pcss";
 
 // Detect Safari mobile for performance optimizations
 const isSafariMobile = (): boolean => {
@@ -195,11 +196,45 @@ function CameraController({
 // around the vertical axis, Y lifts or lowers it
 const DEG = Math.PI / 180;
 
-// PCF blur radius in shadow-map texels: the farther the light, and the
-// dimmer it is, the softer the shadow; diffusion blurs it further. Capped —
-// a wide PCF kernel turns into visible grain
-const shadowRadius = (distance: number, intensity: number, diffusion: number) =>
-  Math.min(30, (2 + distance * 0.09 + Math.max(0, DEFAULT_LIGHT_INTENSITY - intensity) * 0.8) * (1 + diffusion));
+// PCSS renders the shadows: the penumbra grows with the distance between
+// the receiver and the occluder, so the shadow is sharp at the contact and
+// spreads into a long smooth fade. size/samples are baked into the GLSL —
+// changing them recompiles every material and restarts the render, so
+// ShadowSoftnessController debounces the SHADOW SOFTNESS slider first
+const PCSS_SHADOW_SAMPLES = 17;
+const SHADOW_SOFTNESS_DEBOUNCE_MS = 300;
+
+// Store softness 0–1 → PCSS penumbra size: 0 keeps a crisp contact edge,
+// 1 is a very wide fade. Must match code-export.tsx
+export const shadowSoftnessToSize = (softness: number) => 2 + softness * 58;
+
+// Shared by the main viewport and the crop modal so both stay WYSIWYG.
+// Own patch (not drei's SoftShadows) because drei only hooks `getShadow`
+// (directional/spot) while our light is a point light — see shadow-pcss.ts
+export function ShadowSoftnessController() {
+  const softness = useEditorStore((s) => s.lightShadowSoftness);
+  const [applied, setApplied] = useState(softness);
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  const camera = useThree((s) => s.camera);
+
+  useEffect(() => {
+    const t = setTimeout(() => setApplied(softness), SHADOW_SOFTNESS_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [softness]);
+
+  useEffect(() => {
+    const original = THREE.ShaderChunk.shadowmap_pars_fragment;
+    THREE.ShaderChunk.shadowmap_pars_fragment = patchShadowChunk(original, shadowSoftnessToSize(applied), PCSS_SHADOW_SAMPLES);
+    resetShadowMaterials(gl, scene, camera);
+    return () => {
+      THREE.ShaderChunk.shadowmap_pars_fragment = original;
+      resetShadowMaterials(gl, scene, camera);
+    };
+  }, [applied, gl, scene, camera]);
+
+  return null;
+}
 
 export function LightController() {
   const color = useEditorStore((s) => s.lightColor);
@@ -223,8 +258,6 @@ export function LightController() {
     ] as [number, number, number];
   }, [distance, offsetX, offsetY]);
 
-  const radius = shadowRadius(distance, intensity, diffusion);
-
   return (
     <pointLight
       position={position}
@@ -236,7 +269,6 @@ export function LightController() {
       shadow-mapSize-height={2048}
       shadow-camera-near={0.5}
       shadow-camera-far={1000}
-      shadow-radius={radius}
       // The model is ~100 units wide, so the bias has to be large enough
       // to keep front faces from shadowing themselves
       shadow-bias={-0.0005}
@@ -637,7 +669,7 @@ export const ModelPreview = React.memo<ModelPreviewProps>(
 
     return (
       <Canvas
-        shadows={isSafariMobileDevice ? false : "percentage"}
+        shadows={isSafariMobileDevice ? false : "soft"}
         camera={{
           position: isMobile ? [0, 20, 180] : [0, 0, 150],
           fov: isMobile ? 65 : 50,
@@ -676,6 +708,10 @@ export const ModelPreview = React.memo<ModelPreviewProps>(
           <CameraController orbitRef={orbitRef} isMobile={isMobile} />
 
           <LightController />
+
+          {/* PCSS shadow patch (see ShadowSoftnessController above); the
+              softness slider restarts the render through a 300ms debounce */}
+          {!isSafariMobileDevice && <ShadowSoftnessController />}
 
           {/* Not a light source the user controls: a faint fill so that
               shadowed areas and unlit faces stay readable instead of black */}

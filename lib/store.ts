@@ -89,6 +89,9 @@ interface EditorState {
   lightOffsetY: number;
   lightRenderShadows: boolean;
   lightDiffusion: number;
+  // 0–1: PCSS penumbra size (0 = sharp contact shadow, 1 = very soft).
+  // Changing it re-patches the shadow shader, so the UI debounces it
+  lightShadowSoftness: number;
 
   // Effects
   effectType: "none" | "ascii";
@@ -220,6 +223,7 @@ interface EditorState {
   setLightOffsetY: (v: number) => void;
   setLightRenderShadows: (v: boolean) => void;
   setLightDiffusion: (v: number) => void;
+  setLightShadowSoftness: (v: number) => void;
 
   setEffectType: (type: "none" | "ascii") => void;
   setAsciiSize: (v: number) => void;
@@ -343,6 +347,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   lightOffsetY: 0,
   lightRenderShadows: true,
   lightDiffusion: 0,
+  lightShadowSoftness: 0.5,
 
   effectType: "none",
   asciiSize: 15,
@@ -478,6 +483,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   setLightOffsetY: (v) => set({ lightOffsetY: v }),
   setLightRenderShadows: (v) => set({ lightRenderShadows: v }),
   setLightDiffusion: (v) => set({ lightDiffusion: v }),
+  setLightShadowSoftness: (v) => set({ lightShadowSoftness: v }),
 
   setEffectType: (type) => set({ effectType: type }),
   setAsciiSize: (v) => set({ asciiSize: v }),
@@ -601,6 +607,7 @@ export const useEditorStore = create<EditorState>((set) => ({
       lightOffsetY: 0,
       lightRenderShadows: true,
   lightDiffusion: 0,
+  lightShadowSoftness: 0.5,
       effectType: "none",
       asciiSize: 15,
       asciiBrightness: 2,
